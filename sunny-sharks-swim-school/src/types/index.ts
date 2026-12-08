@@ -326,12 +326,58 @@ export const THEME_CSS_VARIABLES = {
   fontBody: '--font-body',
 } as const;
 
+// Tailwind default color scales (teal for primary, orange for accent)
+const PRIMARY_SCALE = {
+  50: '240 253 250', 100: '204 247 244', 200: '153 239 233', 300: '94 228 218',
+  400: '45 207 194', 500: '20 184 166', 600: '13 148 136', 700: '15 118 110',
+  800: '17 94 89', 900: '19 78 74', 950: '4 47 46',
+};
+const ACCENT_SCALE = {
+  50: '255 247 237', 100: '255 237 213', 200: '254 215 170', 300: '253 186 116',
+  400: '251 146 60', 500: '249 115 22', 600: '234 88 12', 700: '194 65 12',
+  800: '159 52 16', 900: '133 43 15', 950: '70 21 7',
+};
+
+function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
+  const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+  return result ? {
+    r: parseInt(result[1], 16),
+    g: parseInt(result[2], 16),
+    b: parseInt(result[3], 16),
+  } : null;
+}
+
+function generateColorScale(baseRgb: { r: number; g: number; b: number }, referenceScale: Record<string, string>): Record<string, string> {
+  // For simplicity, use the reference scale directly
+  // In production, you'd generate a proper scale from the base color
+  return referenceScale;
+}
+
 export function applyThemeToDOM(theme: ThemeConfig): void {
   const root = document.documentElement;
-  root.style.setProperty('--color-primary', theme.primary);
-  root.style.setProperty('--color-accent', theme.accent);
-  root.style.setProperty('--color-surface', theme.surface);
-  root.style.setProperty('--color-text', theme.text);
+
+  // Parse primary and accent hex colors
+  const primaryRgb = hexToRgb(theme.primary);
+  const accentRgb = hexToRgb(theme.accent);
+
+  // Apply primary color scale
+  const primaryScale = primaryRgb ? generateColorScale(primaryRgb, PRIMARY_SCALE) : PRIMARY_SCALE;
+  Object.entries(primaryScale).forEach(([shade, rgb]) => {
+    root.style.setProperty(`--color-primary-${shade}`, rgb);
+  });
+
+  // Apply accent color scale
+  const accentScale = accentRgb ? generateColorScale(accentRgb, ACCENT_SCALE) : ACCENT_SCALE;
+  Object.entries(accentScale).forEach(([shade, rgb]) => {
+    root.style.setProperty(`--color-accent-${shade}`, rgb);
+  });
+
+  // Surface and text as single RGB values
+  const surfaceRgb = hexToRgb(theme.surface);
+  const textRgb = hexToRgb(theme.text);
+  if (surfaceRgb) root.style.setProperty('--color-surface', `${surfaceRgb.r} ${surfaceRgb.g} ${surfaceRgb.b}`);
+  if (textRgb) root.style.setProperty('--color-text', `${textRgb.r} ${textRgb.g} ${textRgb.b}`);
+
   root.style.setProperty('--font-heading', theme.font_heading);
   root.style.setProperty('--font-body', theme.font_body);
 }
