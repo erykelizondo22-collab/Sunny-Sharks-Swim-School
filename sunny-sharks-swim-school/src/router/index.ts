@@ -1,0 +1,125 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+
+// Public routes
+const Home = () => import('@/views/public/HomeView.vue')
+const Packages = () => import('@/views/public/PackagesView.vue')
+const About = () => import('@/views/public/AboutView.vue')
+const Contact = () => import('@/views/public/ContactView.vue')
+const CheckoutSuccess = () => import('@/views/public/CheckoutSuccessView.vue')
+const CheckoutCancel = () => import('@/views/public/CheckoutCancelView.vue')
+
+// Auth routes
+const Login = () => import('@/views/auth/LoginView.vue')
+const Register = () => import('@/views/auth/RegisterView.vue')
+const ForgotPassword = () => import('@/views/auth/ForgotPasswordView.vue')
+
+const routes = [
+  { path: '/', component: Home, name: 'home', meta: { layout: 'public' } },
+  { path: '/packages', component: Packages, name: 'packages', meta: { layout: 'public' } },
+  { path: '/about', component: About, name: 'about', meta: { layout: 'public' } },
+  { path: '/contact', component: Contact, name: 'contact', meta: { layout: 'public' } },
+  { path: '/checkout/success', component: CheckoutSuccess, name: 'checkout-success', meta: { layout: 'public' } },
+  { path: '/checkout/cancel', component: CheckoutCancel, name: 'checkout-cancel', meta: { layout: 'public' } },
+  { path: '/login', component: Login, name: 'login', meta: { guest: true, layout: 'auth' } },
+  { path: '/register', component: Register, name: 'register', meta: { guest: true, layout: 'auth' } },
+  { path: '/forgot-password', component: ForgotPassword, name: 'forgot-password', meta: { guest: true, layout: 'auth' } },
+
+  // Client Portal
+  {
+    path: '/client',
+    component: ClientLayout,
+    meta: { requiresAuth: true, role: 'client' },
+    children: [
+      { path: '', redirect: '/client/dashboard' },
+      { path: 'dashboard', component: ClientDashboard, name: 'client-dashboard' },
+      { path: 'bookings', component: ClientBookings, name: 'client-bookings' },
+      { path: 'book', component: BookLesson, name: 'client-book-lesson' },
+      { path: 'swimmers', component: ClientSwimmers, name: 'client-swimmers' },
+      { path: 'credits', component: ClientCredits, name: 'client-credits' },
+      { path: 'profile', component: ClientProfile, name: 'client-profile' },
+    ],
+  },
+
+  // Instructor Portal
+  {
+    path: '/instructor',
+    component: InstructorLayout,
+    meta: { requiresAuth: true, role: 'instructor' },
+    children: [
+      { path: '', redirect: '/instructor/dashboard' },
+      { path: 'dashboard', component: InstructorDashboard, name: 'instructor-dashboard' },
+      { path: 'schedule', component: InstructorSchedule, name: 'instructor-schedule' },
+      { path: 'lessons', component: InstructorLessons, name: 'instructor-lessons' },
+      { path: 'profile', component: InstructorProfile, name: 'instructor-profile' },
+      { path: 'credentials', component: InstructorCredentials, name: 'instructor-credentials' },
+    ],
+  },
+
+  // Owner Portal
+  {
+    path: '/owner',
+    component: OwnerLayout,
+    meta: { requiresAuth: true, role: 'owner' },
+    children: [
+      { path: '', redirect: '/owner/dashboard' },
+      { path: 'dashboard', component: OwnerDashboard, name: 'owner-dashboard' },
+      { path: 'theme', component: OwnerThemeEditor, name: 'owner-theme' },
+      { path: 'media', component: OwnerMediaManager, name: 'owner-media' },
+      { path: 'dispatch', component: OwnerDispatch, name: 'owner-dispatch' },
+      { path: 'payouts', component: OwnerPayouts, name: 'owner-payouts' },
+      { path: 'clients', component: OwnerClients, name: 'owner-clients' },
+      { path: 'instructors', component: OwnerInstructors, name: 'owner-instructors' },
+      { path: 'packages', component: OwnerPackages, name: 'owner-packages' },
+      { path: 'zones', component: OwnerZones, name: 'owner-zones' },
+      { path: 'settings', component: OwnerSettings, name: 'owner-settings' },
+    ],
+  },
+
+  { path: '/:pathMatch(.*)*', redirect: '/' },
+]
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) return savedPosition
+    return { top: 0 }
+  },
+})
+
+router.beforeEach(async (to, from, next) => {
+  const authStore = useAuthStore()
+
+  if (!authStore.initialized) {
+    await authStore.initialize()
+  }
+
+  if (to.meta.guest && authStore.isAuthenticated) {
+    return next({ name: getDefaultRoute(authStore.userRole) })
+  }
+
+  if (to.meta.requiresAuth) {
+    if (!authStore.isAuthenticated) {
+      return next({ name: 'login', query: { redirect: to.fullPath } })
+    }
+
+    const requiredRole = to.meta.role as string
+    if (requiredRole && authStore.userRole !== requiredRole && authStore.userRole !== 'owner') {
+      return next({ name: getDefaultRoute(authStore.userRole) })
+    }
+  }
+
+  next()
+})
+
+function getDefaultRoute(role: string): string {
+  switch (role) {
+    case 'client': return 'client-dashboard'
+    case 'instructor': return 'instructor-dashboard'
+    case 'owner': return 'owner-dashboard'
+    default: return 'home'
+  }
+}
+
+export default router
