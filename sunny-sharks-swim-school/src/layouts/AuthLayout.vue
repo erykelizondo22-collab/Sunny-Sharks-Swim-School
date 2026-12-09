@@ -21,7 +21,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 
 const siteConfigStore = useSiteConfigStore()
