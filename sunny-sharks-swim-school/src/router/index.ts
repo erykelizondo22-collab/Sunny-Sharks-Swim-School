@@ -14,16 +14,50 @@ const Login = () => import('@/views/auth/LoginView.vue')
 const Register = () => import('@/views/auth/RegisterView.vue')
 const ForgotPassword = () => import('@/views/auth/ForgotPasswordView.vue')
 
+// Layouts
+const PublicLayout = () => import('@/layouts/PublicLayout.vue')
+const AuthLayout = () => import('@/layouts/AuthLayout.vue')
+const ClientLayout = () => import('@/layouts/ClientLayout.vue')
+const InstructorLayout = () => import('@/layouts/InstructorLayout.vue')
+const OwnerLayout = () => import('@/layouts/OwnerLayout.vue')
+
+// Client views
+const ClientDashboard = () => import('@/views/client/DashboardView.vue')
+const ClientBookings = () => import('@/views/client/BookingsView.vue')
+const BookLesson = () => import('@/views/client/BookLessonView.vue')
+const ClientSwimmers = () => import('@/views/client/SwimmersView.vue')
+const ClientCredits = () => import('@/views/client/CreditsView.vue')
+const ClientProfile = () => import('@/views/client/ProfileView.vue')
+
+// Instructor views
+const InstructorDashboard = () => import('@/views/instructor/DashboardView.vue')
+const InstructorSchedule = () => import('@/views/instructor/ScheduleView.vue')
+const InstructorLessons = () => import('@/views/instructor/LessonsView.vue')
+const InstructorProfile = () => import('@/views/instructor/ProfileView.vue')
+const InstructorCredentials = () => import('@/views/instructor/CredentialsView.vue')
+
+// Owner views
+const OwnerDashboard = () => import('@/views/owner/DashboardView.vue')
+const OwnerThemeEditor = () => import('@/views/owner/ThemeEditorView.vue')
+const OwnerMediaManager = () => import('@/views/owner/MediaManagerView.vue')
+const OwnerDispatch = () => import('@/views/owner/DispatchView.vue')
+const OwnerPayouts = () => import('@/views/owner/PayoutsView.vue')
+const OwnerClients = () => import('@/views/owner/ClientsView.vue')
+const OwnerInstructors = () => import('@/views/owner/InstructorsView.vue')
+const OwnerPackages = () => import('@/views/owner/PackagesView.vue')
+const OwnerZones = () => import('@/views/owner/ZonesView.vue')
+const OwnerSettings = () => import('@/views/owner/SettingsView.vue')
+
 const routes = [
-  { path: '/', component: Home, name: 'home', meta: { layout: 'public' } },
-  { path: '/packages', component: Packages, name: 'packages', meta: { layout: 'public' } },
-  { path: '/about', component: About, name: 'about', meta: { layout: 'public' } },
-  { path: '/contact', component: Contact, name: 'contact', meta: { layout: 'public' } },
-  { path: '/checkout/success', component: CheckoutSuccess, name: 'checkout-success', meta: { layout: 'public' } },
-  { path: '/checkout/cancel', component: CheckoutCancel, name: 'checkout-cancel', meta: { layout: 'public' } },
-  { path: '/login', component: Login, name: 'login', meta: { guest: true, layout: 'auth' } },
-  { path: '/register', component: Register, name: 'register', meta: { guest: true, layout: 'auth' } },
-  { path: '/forgot-password', component: ForgotPassword, name: 'forgot-password', meta: { guest: true, layout: 'auth' } },
+  { path: '/', component: Home, name: 'home', meta: { layout: PublicLayout } },
+  { path: '/packages', component: Packages, name: 'packages', meta: { layout: PublicLayout } },
+  { path: '/about', component: About, name: 'about', meta: { layout: PublicLayout } },
+  { path: '/contact', component: Contact, name: 'contact', meta: { layout: PublicLayout } },
+  { path: '/checkout/success', component: CheckoutSuccess, name: 'checkout-success', meta: { layout: PublicLayout } },
+  { path: '/checkout/cancel', component: CheckoutCancel, name: 'checkout-cancel', meta: { layout: PublicLayout } },
+  { path: '/login', component: Login, name: 'login', meta: { guest: true, layout: AuthLayout } },
+  { path: '/register', component: Register, name: 'register', meta: { guest: true, layout: AuthLayout } },
+  { path: '/forgot-password', component: ForgotPassword, name: 'forgot-password', meta: { guest: true, layout: AuthLayout } },
 
   // Client Portal
   {
