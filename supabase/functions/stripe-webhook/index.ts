@@ -73,17 +73,26 @@ Deno.serve(async (req) => {
         .single();
       if (pkgError) throw pkgError;
 
-      const { error } = await admin.from('client_credits').insert({
+      const { data: credit, error } = await admin.from('client_credits').insert({
         client_id: clientId,
         package_id: packageId,
         total_lessons: pkg.lesson_count,
         remaining_lessons: pkg.lesson_count,
         stripe_checkout_session_id: session.id,
         stripe_payment_intent_id: session.payment_intent ?? null,
-      });
+      }).select('id').single();
 
       // 23505 = unique violation: Stripe retried an event we already handled. Fine.
       if (error && error.code !== '23505') throw error;
+
+      // Group split-pay: mark this family's share as paid
+      const groupId = session.metadata?.group_id;
+      if (groupId && credit?.id) {
+        const { error: gErr } = await admin.rpc('mark_group_member_paid', {
+          p_group: groupId, p_client: clientId, p_credit: credit.id,
+        });
+        if (gErr) throw gErr;
+      }
     }
 
     return new Response(JSON.stringify({ received: true }), { status: 200 });

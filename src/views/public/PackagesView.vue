@@ -96,6 +96,10 @@ async function handlePurchase(pkg: { id: string }) {
     checkoutError.value = 'Only client accounts can buy lesson packages.'
     return
   }
+  if (pkg.id === 'group_8') {
+    router.push('/client/groups')
+    return
+  }
   try {
     const { checkoutUrl } = await createCheckout({
       packageId: pkg.id,

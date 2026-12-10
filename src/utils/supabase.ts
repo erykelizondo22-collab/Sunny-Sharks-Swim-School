@@ -71,6 +71,7 @@ export async function getMediaUrl(slot: string): Promise<{ url: string }> {
 // Client Portal
 export async function createCheckout(params: {
   packageId: string;
+  groupId?: string;
   successUrl: string;
   cancelUrl: string;
 }): Promise<{ checkoutUrl: string; sessionId: string }> {

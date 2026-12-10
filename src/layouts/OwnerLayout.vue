@@ -33,6 +33,7 @@
                 <router-link to="/owner/routes" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Routes &amp; Scheduling</router-link>
                 <router-link to="/owner/payroll" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Payroll</router-link>
                 <router-link to="/owner/payouts" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Revenue &amp; Margin</router-link>
+                <router-link to="/owner/groups" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Groups</router-link>
                 <router-link to="/owner/clients" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Clients</router-link>
                 <router-link to="/owner/instructors" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Instructors</router-link>
                 <router-link to="/owner/packages" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Packages</router-link>

@@ -88,3 +88,7 @@ Two possible causes (the **Check upload setup** button on Owner → Media tells 
 4. Set function secrets `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`.
 5. Payroll tax numbers are estimates, not tax advice. Zone drive times are zone-to-zone estimates.
 6. Group split-pay: each of the 4 families buys `group_8` ($280) separately.
+
+
+## Group split-pay
+Migration `20260101000010_group_split_pay.sql` adds `lesson_groups` / `lesson_group_members`. A client creates a group (up to 4 families) and shares the 6-character code; each family pays its own `group_8` share ($280 / 8 lessons) via Stripe and receives its own credit. The webhook marks the member paid. Owners see all groups under Owner > Groups; schedule each family's sessions from Lessons / Routes.

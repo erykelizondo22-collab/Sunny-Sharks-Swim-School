@@ -29,6 +29,8 @@ const ClientDashboard = () => import('@/views/client/DashboardView.vue')
 const ClientBookings = () => import('@/views/client/BookingsView.vue')
 const BookLesson = () => import('@/views/client/BookLessonView.vue')
 const ClientSwimmers = () => import('@/views/client/SwimmersView.vue')
+const ClientGroups = () => import('@/views/client/GroupsView.vue')
+const OwnerGroups = () => import('@/views/owner/GroupsView.vue')
 const ClientCredits = () => import('@/views/client/CreditsView.vue')
 const ClientProfile = () => import('@/views/client/ProfileView.vue')
 
@@ -97,6 +99,7 @@ const routes = [
       { path: 'book', component: BookLesson, name: 'client-book-lesson' },
       { path: 'swimmers', component: ClientSwimmers, name: 'client-swimmers' },
       { path: 'credits', component: ClientCredits, name: 'client-credits' },
+      { path: 'groups', component: ClientGroups, name: 'client-groups' },
       { path: 'profile', component: ClientProfile, name: 'client-profile' },
     ],
   },
@@ -132,6 +135,7 @@ const routes = [
       { path: 'lessons', component: OwnerLessons, name: 'owner-lessons' },
       { path: 'routes', component: OwnerRoutes, name: 'owner-routes' },
       { path: 'dispatch', redirect: '/owner/routes' },
+      { path: 'groups', component: OwnerGroups, name: 'owner-groups' },
       { path: 'payroll', component: OwnerPayroll, name: 'owner-payroll' },
       { path: 'payouts', component: OwnerPayouts, name: 'owner-payouts' },
       { path: 'clients', component: OwnerClients, name: 'owner-clients' },

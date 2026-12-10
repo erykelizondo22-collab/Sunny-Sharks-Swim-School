@@ -11,7 +11,7 @@ Deno.serve(async (req) => {
     const auth = requireRole(await getAuthContext(req), ['client']);
     const supabase = getSupabaseClient(req);
 
-    const { packageId, successUrl, cancelUrl } = await req.json();
+    const { packageId, groupId, successUrl, cancelUrl } = await req.json();
     if (!packageId || !successUrl || !cancelUrl) {
       return errorResponse('Missing required fields', 400);
     }
@@ -32,6 +32,22 @@ Deno.serve(async (req) => {
     if (!pkg) return errorResponse('Package not found', 404);
     if (!pkg.lesson_count) return errorResponse('This package is not available for online checkout', 400);
     if (!pkg.stripe_price_id) return errorResponse('Package not configured for checkout (missing Stripe price)', 500);
+
+    // Group split-pay: the buyer must be an unpaid member of the group, and the group's package is what gets charged
+    if (groupId) {
+      const { data: member } = await supabase
+        .from('lesson_group_members')
+        .select('paid, lesson_groups(package_id)')
+        .eq('group_id', groupId)
+        .eq('client_id', auth.userId)
+        .maybeSingle();
+      if (!member) return errorResponse('You are not a member of that group', 403);
+      if (member.paid) return errorResponse('You have already paid your share', 400);
+      const gp = (member as any).lesson_groups?.package_id;
+      if (gp !== pkg.id) return errorResponse('Wrong package for this group', 400);
+    } else if (pkg.id === 'group_8') {
+      return errorResponse('Group lessons are paid from inside a group', 400);
+    }
 
     const stripeSecret = Deno.env.get('STRIPE_SECRET_KEY');
     if (!stripeSecret) return errorResponse('Stripe not configured', 500);
@@ -58,6 +74,7 @@ Deno.serve(async (req) => {
         'cancel_url': cancelUrl,
         'metadata[client_id]': auth.userId,
         'metadata[package_id]': pkg.id,
+        ...(groupId ? { 'metadata[group_id]': String(groupId) } : {}),
       }),
     });
 

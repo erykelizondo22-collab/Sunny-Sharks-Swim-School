@@ -10,7 +10,7 @@
       </template>
       <template v-else>
         <p class="text-4xl font-bold text-text">{{ pkg.priceDisplay }}</p>
-        <p class="text-sm text-gray-500">{{ perLesson }} per lesson · {{ pkg.lessonCount }} lessons</p>
+        <p class="text-sm text-gray-500">{{ perLesson }} per lesson · {{ pkg.lessonCount }} lessons<span v-if="pkg.id === 'group_8'"> · per family, up to 4 families</span></p>
       </template>
     </div>
 
@@ -24,7 +24,7 @@
     </ul>
 
     <router-link v-if="isCustom" to="/contact" class="btn-outline w-full mt-8">Contact us</router-link>
-    <button v-else type="button" class="btn-primary w-full mt-8" @click="$emit('purchase', pkg)">Buy now</button>
+    <button v-else type="button" class="btn-primary w-full mt-8" @click="$emit('purchase', pkg)">{{ pkg.id === 'group_8' ? 'Start or join a group' : 'Buy now' }}</button>
   </div>
 </template>
 
