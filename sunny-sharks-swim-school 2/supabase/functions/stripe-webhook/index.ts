@@ -1,0 +1,95 @@
+// Stripe → Supabase: grants lesson credits after a successful payment.
+// Deployed with verify_jwt = false (see config.toml); Stripe's signature is the auth.
+import { getServiceRoleClient } from '../_shared/supabase.ts';
+
+const TOLERANCE_SECONDS = 300;
+
+async function hmacHex(secret: string, message: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
+  return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+async function verifyStripeSignature(payload: string, header: string, secret: string): Promise<boolean> {
+  const parts = header.split(',').map((p) => p.split('=') as [string, string]);
+  const timestamp = parts.find(([k]) => k === 't')?.[1];
+  const signatures = parts.filter(([k]) => k === 'v1').map(([, v]) => v);
+  if (!timestamp || signatures.length === 0) return false;
+
+  const age = Math.abs(Date.now() / 1000 - Number(timestamp));
+  if (!Number.isFinite(age) || age > TOLERANCE_SECONDS) return false;
+
+  const expected = await hmacHex(secret, `${timestamp}.${payload}`);
+  return signatures.some((s) => safeEqual(s, expected));
+}
+
+Deno.serve(async (req) => {
+  if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
+
+  const secret = Deno.env.get('STRIPE_WEBHOOK_SECRET');
+  const signature = req.headers.get('stripe-signature');
+  const payload = await req.text();
+
+  if (!secret || !signature || !(await verifyStripeSignature(payload, signature, secret))) {
+    return new Response('Invalid signature', { status: 400 });
+  }
+
+  try {
+    const event = JSON.parse(payload);
+
+    if (
+      event.type === 'checkout.session.completed' ||
+      event.type === 'checkout.session.async_payment_succeeded'
+    ) {
+      const session = event.data.object;
+      if (session.payment_status !== 'paid') {
+        return new Response(JSON.stringify({ received: true, skipped: 'unpaid' }), { status: 200 });
+      }
+
+      const clientId = session.metadata?.client_id;
+      const packageId = session.metadata?.package_id;
+      if (!clientId || !packageId) {
+        return new Response('Missing metadata', { status: 400 });
+      }
+
+      const admin = getServiceRoleClient();
+      const { data: pkg, error: pkgError } = await admin
+        .from('packages')
+        .select('lesson_count')
+        .eq('id', packageId)
+        .single();
+      if (pkgError) throw pkgError;
+
+      const { error } = await admin.from('client_credits').insert({
+        client_id: clientId,
+        package_id: packageId,
+        total_lessons: pkg.lesson_count,
+        remaining_lessons: pkg.lesson_count,
+        stripe_checkout_session_id: session.id,
+        stripe_payment_intent_id: session.payment_intent ?? null,
+      });
+
+      // 23505 = unique violation: Stripe retried an event we already handled. Fine.
+      if (error && error.code !== '23505') throw error;
+    }
+
+    return new Response(JSON.stringify({ received: true }), { status: 200 });
+  } catch (err) {
+    console.error('stripe-webhook error', err);
+    // Non-2xx makes Stripe retry later
+    return new Response('Webhook handler failed', { status: 500 });
+  }
+});
