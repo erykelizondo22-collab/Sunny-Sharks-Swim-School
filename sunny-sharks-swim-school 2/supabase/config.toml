@@ -1,0 +1,15 @@
+project_id = "abychisxbaxclpwdtwsg"
+
+# Public endpoints: no login required (the app also sends the anon key)
+[functions.get-site-config]
+verify_jwt = false
+[functions.get-packages]
+verify_jwt = false
+[functions.get-zones]
+verify_jwt = false
+[functions.get-media-url]
+verify_jwt = false
+
+# Stripe calls this; authenticity is checked with Stripe's signature instead of a JWT
+[functions.stripe-webhook]
+verify_jwt = false
