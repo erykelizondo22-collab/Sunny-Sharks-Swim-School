@@ -104,9 +104,7 @@ export const useSiteConfigStore = defineStore('siteConfig', () => {
   }
 
   async function fetchInstructors() {
-    const { data, error: err } = await supabase
-      .from('public_instructors')
-      .select('id, full_name, public_title, bio, specialties, photo_path')
+    const { data, error: err } = await supabase.rpc('get_public_instructors')
     if (err) { instructors.value = []; return instructors.value }
     instructors.value = (data ?? []) as PublicInstructor[]
     return instructors.value
