@@ -1,0 +1,395 @@
+<template>
+  <div>
+    <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
+      <div>
+        <h1 class="text-3xl font-bold">Routes &amp; scheduling</h1>
+        <p class="text-gray-600 max-w-2xl">Assign lessons so instructors drive less and you keep more of each lesson, see every instructor’s day as a route, and find open gaps worth filling.</p>
+      </div>
+      <div class="flex flex-wrap items-end gap-3">
+        <div><label class="label" for="r-from">From</label><input id="r-from" v-model="from" type="date" class="input" @change="load()" /></div>
+        <div><label class="label" for="r-to">To</label><input id="r-to" v-model="to" type="date" class="input" @change="load()" /></div>
+      </div>
+    </div>
+
+    <p v-if="error" class="text-red-600 mb-4" role="alert">{{ error }}</p>
+    <p v-if="notice" class="text-green-700 mb-4" role="status">{{ notice }}</p>
+    <p v-if="loading" class="text-gray-500">Loading…</p>
+
+    <template v-else-if="data">
+      <!-- Summary -->
+      <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-3">
+        <div class="card p-5"><p class="text-sm text-gray-500">Lessons ({{ data.jobs.length }} total)</p><p class="text-3xl font-bold mt-1">{{ current.lessons - current.unassigned }} <span class="text-base font-normal text-gray-500">assigned</span></p>
+          <p class="text-sm mt-1" :class="current.unassigned ? 'text-yellow-700' : 'text-gray-500'">{{ current.unassigned }} need an instructor</p></div>
+        <div class="card p-5"><p class="text-sm text-gray-500">Est. margin (assigned lessons)</p><p class="text-3xl font-bold mt-1" :class="current.marginCents < 0 ? 'text-red-600' : 'text-green-700'">{{ money(current.marginCents) }}</p>
+          <p class="text-sm text-gray-500 mt-1">{{ money(current.revenueCents) }} revenue − {{ money(current.wageCents + current.mileageCents) }} pay &amp; mileage</p></div>
+        <div class="card p-5"><p class="text-sm text-gray-500">Instructor driving</p><p class="text-3xl font-bold mt-1">{{ hours(current.driveMinutes) }}</p>
+          <p class="text-sm text-gray-500 mt-1">{{ current.miles.toFixed(0) }} miles between lessons</p></div>
+        <div class="card p-5"><p class="text-sm text-gray-500">Time spent teaching</p><p class="text-3xl font-bold mt-1">{{ Math.round(current.utilization * 100) }}%</p>
+          <p class="text-sm mt-1" :class="current.conflicts ? 'text-red-600' : 'text-gray-500'">{{ current.conflicts ? `${current.conflicts} tight/impossible connection${current.conflicts === 1 ? '' : 's'}` : 'No impossible connections' }}</p></div>
+      </div>
+      <p class="text-xs text-gray-500 mb-6">Estimates: revenue per lesson is the package price ÷ lessons in it; mileage is estimated from drive times (instructors are paid on the miles they log). Customers’ exact coordinates aren’t stored, so drive times are zone-to-zone unless an address has coordinates.</p>
+
+      <!-- Tabs -->
+      <div class="flex gap-2 mb-6 border-b border-gray-200" role="tablist">
+        <button v-for="t in TABS" :key="t.id" type="button" role="tab" :aria-selected="tab === t.id" class="px-4 py-2 text-sm font-medium border-b-2 -mb-px" :class="tab === t.id ? 'border-primary text-primary' : 'border-transparent text-gray-600 hover:text-text'" @click="tab = t.id">{{ t.label }}</button>
+      </div>
+
+      <!-- Settings -->
+      <details class="card mb-6">
+        <summary class="cursor-pointer px-5 py-3 font-medium">Planner settings</summary>
+        <div class="p-5 grid sm:grid-cols-2 lg:grid-cols-3 gap-5 border-t border-gray-100">
+          <div class="lg:col-span-3">
+            <label class="label" for="s-pri">What matters most when choosing instructors</label>
+            <input id="s-pri" v-model.number="priority" type="range" min="0" max="100" step="5" class="w-full" />
+            <div class="flex justify-between text-xs text-gray-500"><span>Least driving for instructors</span><span>{{ priority }}</span><span>Lowest cost to me</span></div>
+            <p class="text-xs text-gray-500 mt-1">At “lowest cost”, a cheaper instructor is preferred even if they drive more. At “least driving”, lessons go to whoever is already nearby. Unpaid driving time is valued at the instructor’s hourly rate.</p>
+          </div>
+          <div><label class="label" for="s-mph">Average driving speed (mph)</label><input id="s-mph" v-model.number="cfg.avgMph" type="number" min="10" max="70" class="input" /></div>
+          <div><label class="label" for="s-intra">Drive within a zone (minutes)</label><input id="s-intra" v-model.number="cfg.intraZoneMinutes" type="number" min="1" max="60" class="input" /></div>
+          <div><label class="label" for="s-chg">Parking &amp; setup between lessons (min)</label><input id="s-chg" v-model.number="cfg.changeoverMinutes" type="number" min="0" max="30" class="input" /></div>
+        </div>
+      </details>
+
+      <!-- ASSIGN -->
+      <section v-show="tab === 'assign'">
+        <div class="flex flex-wrap items-center gap-3 mb-4">
+          <button type="button" class="btn-accent px-5 py-3" :disabled="!data.jobs.length" @click="suggest">Suggest the best assignments</button>
+          <label class="flex items-center gap-2 text-sm"><input v-model="rebalance" type="checkbox" class="w-4 h-4" /> Also consider moving lessons that already have an instructor</label>
+        </div>
+        <p v-if="rebalance" class="text-sm text-yellow-700 mb-4">Moving an already-assigned lesson changes who the customer sees. You approve each move below before anything changes.</p>
+
+        <!-- Suggestions -->
+        <div v-if="suggested" class="card p-5 mb-8 border-accent/40">
+          <div class="flex flex-wrap items-start justify-between gap-3 mb-3">
+            <h2 class="font-semibold text-lg">Suggested changes</h2>
+            <div class="flex gap-2">
+              <button type="button" class="btn-ghost px-3 py-1.5 text-sm" @click="selectAll(true)">Select all</button>
+              <button type="button" class="btn-ghost px-3 py-1.5 text-sm" @click="selectAll(false)">Clear</button>
+              <button type="button" class="btn-primary px-4 py-2" :disabled="applying || !selectedCount" @click="applySelected">{{ applying ? 'Applying…' : `Apply ${selectedCount} selected` }}</button>
+            </div>
+          </div>
+          <p v-if="!proposals.length" class="text-gray-600">Nothing to change: every lesson that can be assigned already is, in the best way I can find.</p>
+          <template v-else>
+            <p class="text-sm text-gray-700 mb-3">
+              If you apply the selected changes: driving
+              <strong :class="deltaClass(afterSel.driveMinutes - current.driveMinutes, true)">{{ signed(Math.round(afterSel.driveMinutes - current.driveMinutes)) }} min</strong>,
+              est. margin <strong :class="deltaClass(afterSel.marginCents - current.marginCents, false)">{{ signedMoney(afterSel.marginCents - current.marginCents) }}</strong>,
+              {{ current.unassigned - afterSel.unassigned }} more lesson(s) covered.
+            </p>
+            <ul class="divide-y divide-gray-100">
+              <li v-for="p in proposals" :key="p.job.id" class="py-3 flex flex-wrap items-center gap-3">
+                <input :id="`pp-${p.job.id}`" v-model="picked[p.job.id]" type="checkbox" class="w-4 h-4" />
+                <label :for="`pp-${p.job.id}`" class="flex-1 min-w-[16rem] cursor-pointer">
+                  <span class="font-medium">{{ fmtDateTime(iso(p.job.start)) }} · {{ p.job.swimmer }}</span>
+                  <span class="block text-sm text-gray-600">{{ zoneLabel(data, p.job.zoneId) }} · {{ p.job.addressText }}</span>
+                </label>
+                <span class="text-sm">
+                  <span v-if="p.job.instructorId" class="text-gray-500">{{ nameOf(p.job.instructorId) }} → </span>
+                  <strong>{{ nameOf(p.workerId) }}</strong>
+                </span>
+              </li>
+            </ul>
+          </template>
+          <div v-if="leftOver.length" class="mt-4 pt-4 border-t border-gray-100">
+            <h3 class="font-medium text-yellow-800 mb-2">Couldn’t place {{ leftOver.length }} lesson{{ leftOver.length === 1 ? '' : 's' }}</h3>
+            <ul class="text-sm space-y-1">
+              <li v-for="u in leftOver" :key="u.job.id"><strong>{{ fmtDateTime(iso(u.job.start)) }} · {{ u.job.swimmer }} ({{ zoneLabel(data, u.job.zoneId) }})</strong> — {{ u.reasons.join('; ') || 'no instructor is available' }}</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Needs an instructor -->
+        <h2 class="text-xl font-semibold mb-3">Needs an instructor <span class="badge-warning ml-2">{{ unassigned.length }}</span></h2>
+        <p v-if="!unassigned.length" class="text-gray-600 mb-6">Everything in this range is assigned.</p>
+        <ul class="space-y-3 mb-10">
+          <li v-for="j in unassigned" :key="j.id" class="card p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p class="font-medium">{{ fmtDateTime(iso(j.start)) }} – {{ fmtTime(iso(j.end)) }}</p>
+              <p class="text-sm text-gray-600">{{ j.swimmer }} · {{ j.client }} · {{ j.addressText }} ({{ zoneLabel(data, j.zoneId) }})</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <select v-model="choice[j.id]" class="input min-w-[14rem]" :aria-label="`Instructor for ${j.swimmer}`">
+                <option value="" disabled>Choose instructor…</option>
+                <option v-for="o in options(j)" :key="o.id" :value="o.id">{{ o.name }}{{ o.extra }}</option>
+              </select>
+              <button type="button" class="btn-primary px-4 py-3" :disabled="!choice[j.id] || busy === j.id" @click="assignOne(j, choice[j.id])">Assign</button>
+            </div>
+            <p v-if="!options(j).length" class="w-full text-sm text-yellow-700">No instructor can take this one: {{ whyNot(j) }}</p>
+          </li>
+        </ul>
+
+        <h2 class="text-xl font-semibold mb-3">Assigned <span class="badge-primary ml-2">{{ assigned.length }}</span></h2>
+        <p v-if="!assigned.length" class="text-gray-600">Nothing assigned in this range.</p>
+        <div v-for="g in assignedByWorker" :key="g.id" class="mb-6">
+          <h3 class="font-medium mb-2">{{ g.name }} <span class="text-sm text-gray-500">· {{ g.items.length }} lesson{{ g.items.length === 1 ? '' : 's' }}</span></h3>
+          <ul class="space-y-2">
+            <li v-for="j in g.items" :key="j.id" class="card p-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p class="font-medium">{{ fmtDateTime(iso(j.start)) }} – {{ fmtTime(iso(j.end)) }}</p>
+                <p class="text-sm text-gray-600">{{ j.swimmer }} · {{ j.addressText }} ({{ zoneLabel(data, j.zoneId) }})</p>
+              </div>
+              <div class="flex items-center gap-3">
+                <span :class="statusBadge(j.status)">{{ label(j.status) }}</span>
+                <button type="button" class="btn-ghost px-3 py-2 text-sm" :disabled="busy === j.id" @click="unassignOne(j)">Unassign</button>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- DAY ROUTES -->
+      <section v-show="tab === 'days'">
+        <div class="flex flex-wrap items-center gap-4 mb-4">
+          <div>
+            <label class="label" for="d-day">Day</label>
+            <select id="d-day" v-model="dayFilter" class="input"><option value="">All days in range</option><option v-for="d in planDates" :key="d" :value="d">{{ dayText(d) }}</option></select>
+          </div>
+          <label v-if="proposals.length" class="flex items-center gap-2 text-sm mt-5"><input v-model="viewProposed" type="checkbox" class="w-4 h-4" /> Show routes as they would be with my selected suggestions</label>
+        </div>
+        <p v-if="!shownPlans.length" class="text-gray-600">No assigned lessons for that selection.</p>
+        <div class="space-y-5">
+          <DayRoute v-for="p in shownPlans" :key="p.workerId + p.date" :plan="p" :show-money="true" :show-date="true" :zone-name="(id: string) => zoneLabel(data!, id)" />
+        </div>
+
+        <h2 class="text-xl font-semibold mt-10 mb-3">Instructor comparison</h2>
+        <div class="card overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="bg-gray-50 text-left text-gray-600"><tr><th class="p-3">Instructor</th><th class="p-3 text-right">Lessons</th><th class="p-3 text-right">Teaching</th><th class="p-3 text-right">Driving</th><th class="p-3 text-right">Teaching share</th><th class="p-3 text-right">Pay + mileage</th><th class="p-3 text-right">Est. margin</th></tr></thead>
+            <tbody>
+              <tr v-for="r in perInstructor" :key="r.id" class="border-t border-gray-100">
+                <td class="p-3 font-medium">{{ r.name }}</td><td class="p-3 text-right">{{ r.s.lessons }}</td><td class="p-3 text-right">{{ hours(r.s.teachMinutes) }}</td>
+                <td class="p-3 text-right">{{ Math.round(r.s.driveMinutes) }} min</td><td class="p-3 text-right">{{ Math.round(r.s.utilization * 100) }}%</td>
+                <td class="p-3 text-right">{{ money(r.s.wageCents + r.s.mileageCents) }}</td><td class="p-3 text-right font-semibold">{{ money(r.s.marginCents) }}</td>
+              </tr>
+              <tr v-if="!perInstructor.length"><td colspan="7" class="p-4 text-gray-500">No assigned lessons yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- OPEN SLOTS -->
+      <section v-show="tab === 'slots'">
+        <p class="text-gray-600 max-w-2xl mb-4">Gaps in instructors’ days where another lesson fits with little extra driving, because they’re already nearby. Fill these first: it’s extra income for almost no extra drive.</p>
+        <div class="flex flex-wrap items-end gap-4 mb-5">
+          <div><label class="label" for="o-len">Lesson length (min)</label><input id="o-len" v-model.number="slotCfg.lessonMinutes" type="number" min="15" max="120" step="5" class="input w-28" /></div>
+          <div><label class="label" for="o-extra">Max extra driving (min)</label><input id="o-extra" v-model.number="slotCfg.maxExtraDrive" type="number" min="0" max="60" class="input w-28" /></div>
+          <div><label class="label" for="o-open">Working day starts</label><input id="o-open" v-model="slotCfg.open" type="time" class="input" /></div>
+          <div><label class="label" for="o-close">…and ends</label><input id="o-close" v-model="slotCfg.close" type="time" class="input" /></div>
+        </div>
+        <p v-if="!slotGroups.length" class="text-gray-600">No gaps that fit. Try a shorter lesson length or allow more extra driving.</p>
+        <ul class="space-y-3">
+          <li v-for="g in slotGroups" :key="g.key" class="card p-4">
+            <p class="font-medium">{{ dayText(g.date) }} · {{ g.workerName }}: open {{ fmtTime(iso(g.start)) }} – {{ fmtTime(iso(g.end)) }}</p>
+            <p class="text-sm text-gray-600 mt-1">
+              Best areas to offer:
+              <span v-for="(z, n) in g.zones" :key="z.zoneId"><template v-if="n">, </template><strong>{{ zoneLabel(data, z.zoneId) }}</strong> ({{ z.extra === 0 ? 'no extra driving' : `+${z.extra} min` }})</span>
+              <span class="text-gray-400"> · {{ g.free >= 60 ? `${Math.floor(g.free / 60)}h ${g.free % 60}m` : `${g.free} min` }} of slack beyond one lesson</span>
+            </p>
+          </li>
+        </ul>
+        <p v-if="slotGroups.length >= SLOT_LIMIT" class="text-xs text-gray-500 mt-3">Showing the first {{ SLOT_LIMIT }}.</p>
+      </section>
+    </template>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { supabase } from '@/utils/supabase'
+import DayRoute from '@/components/DayRoute.vue'
+import { buildDayPlans, loadPlanData, summarizePlan, zoneLabel, type PlanData, type PlanJob } from '@/utils/planData'
+import { DEFAULT_ROUTING, canAdd, dayCost, findOpenSlots, optimizeAssignments, type Job } from '@/utils/routing'
+import { addDays, etToIso, fmtDateTime, fmtTime, label, money, statusBadge, todayET } from '@/utils/format'
+
+const TABS = [{ id: 'assign', label: 'Assign lessons' }, { id: 'days', label: 'Day routes' }, { id: 'slots', label: 'Open slots to fill' }] as const
+const SLOT_LIMIT = 60
+
+const from = ref(todayET())
+const to = ref(addDays(todayET(), 7))
+const data = ref<PlanData | null>(null)
+const loading = ref(true)
+const error = ref('')
+const notice = ref('')
+const tab = ref<(typeof TABS)[number]['id']>('assign')
+const priority = ref(50)
+const cfg = reactive({ ...DEFAULT_ROUTING })
+const rebalance = ref(false)
+const suggested = ref(false)
+const proposals = ref<{ job: PlanJob; workerId: string }[]>([])
+const leftOver = ref<{ job: PlanJob; reasons: string[] }[]>([])
+const picked = reactive<Record<string, boolean>>({})
+const choice = reactive<Record<string, string>>({})
+const busy = ref('')
+const applying = ref(false)
+const dayFilter = ref('')
+const viewProposed = ref(false)
+const slotCfg = reactive({ lessonMinutes: 30, maxExtraDrive: 15, open: '08:00', close: '19:00' })
+
+const iso = (ms: number) => new Date(ms).toISOString()
+const hours = (m: number) => `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, '0')}m`
+const signed = (n: number) => (n > 0 ? `+${n}` : String(n))
+const signedMoney = (c: number) => `${c >= 0 ? '+' : '−'}${money(Math.abs(c))}`
+const dayText = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+/** Good = driving down / margin up */
+const deltaClass = (delta: number, lowerIsBetter: boolean) => (delta === 0 ? '' : (delta < 0) === lowerIsBetter ? 'text-green-700' : 'text-red-600')
+const nameOf = (id: string | null) => data.value?.workers.find((w) => w.id === id)?.name ?? 'Instructor'
+const minutesToMs = (date: string, mins: number) => new Date(etToIso(date, `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`)).getTime()
+
+const unassigned = computed(() => (data.value?.jobs ?? []).filter((j) => !j.instructorId))
+const assigned = computed(() => (data.value?.jobs ?? []).filter((j) => j.instructorId))
+const assignedByWorker = computed(() => {
+  const m = new Map<string, PlanJob[]>()
+  for (const j of assigned.value) (m.get(j.instructorId!) ?? m.set(j.instructorId!, []).get(j.instructorId!)!).push(j)
+  return [...m.entries()].map(([id, items]) => ({ id, name: nameOf(id), items }))
+})
+
+const summarize = (assignOf: (j: PlanJob) => string | null) => summarizePlan(data.value!.jobs, data.value!.workers, data.value!.zones, assignOf, cfg)
+const current = computed(() => summarize((j) => j.instructorId))
+const proposedMap = computed(() => {
+  const m: Record<string, string> = {}
+  for (const p of proposals.value) if (picked[p.job.id]) m[p.job.id] = p.workerId
+  return m
+})
+const afterSel = computed(() => summarize((j) => proposedMap.value[j.id] ?? j.instructorId))
+const selectedCount = computed(() => Object.keys(proposedMap.value).length)
+
+const planDates = computed(() => [...new Set((data.value?.jobs ?? []).map((j) => j.date))].sort())
+const shownPlans = computed(() => {
+  if (!data.value) return []
+  const plans = buildDayPlans(data.value.jobs, data.value.workers, data.value.zones, (j) => (viewProposed.value ? proposedMap.value[j.id] ?? j.instructorId : j.instructorId), cfg)
+  return dayFilter.value ? plans.filter((p) => p.date === dayFilter.value) : plans
+})
+const perInstructor = computed(() => {
+  if (!data.value) return []
+  const out: { id: string; name: string; s: ReturnType<typeof summarizePlan> }[] = []
+  for (const w of data.value.workers) {
+    const mine = data.value.jobs.filter((j) => j.instructorId === w.id)
+    if (mine.length) out.push({ id: w.id, name: w.name, s: summarizePlan(mine, data.value.workers, data.value.zones, () => w.id, cfg) })
+  }
+  return out
+})
+
+/** Everyone's lessons for the day, as seen by the optimiser (fixed = not being moved). */
+function byWorker(jobs: PlanJob[], skip: Set<string>): Record<string, Job[]> {
+  const out: Record<string, Job[]> = {}
+  for (const j of jobs) if (j.instructorId && !skip.has(j.id)) (out[j.instructorId] ??= []).push(j)
+  return out
+}
+
+function options(j: PlanJob) {
+  if (!data.value) return []
+  const fixed = byWorker(data.value.jobs, new Set([j.id]))
+  const res: { id: string; name: string; extra: string; cost: number }[] = []
+  for (const w of data.value.workers) {
+    const mine = (fixed[w.id] ?? []).filter((x) => x.date === j.date)
+    if (!canAdd(mine, j, w, data.value.zones, cfg).ok) continue
+    const extra = dayCost([...mine, j], w, data.value.zones, cfg, priority.value / 100) - dayCost(mine, w, data.value.zones, cfg, priority.value / 100)
+    res.push({ id: w.id, name: w.name, extra: '', cost: extra })
+  }
+  res.sort((a, b) => a.cost - b.cost)
+  return res.map((r, n) => ({ ...r, extra: n === 0 && res.length > 1 ? '  (best fit)' : '' }))
+}
+
+function whyNot(j: PlanJob): string {
+  if (!data.value) return ''
+  const fixed = byWorker(data.value.jobs, new Set([j.id]))
+  const reasons = data.value.workers.map((w) => {
+    const r = canAdd((fixed[w.id] ?? []).filter((x) => x.date === j.date), j, w, data.value!.zones, cfg)
+    return r.ok ? '' : `${w.name} ${r.reason}`
+  }).filter(Boolean)
+  return reasons.length ? reasons.join('; ') + '.' : 'there are no active instructors. Add one under Instructors.'
+}
+
+function suggest() {
+  if (!data.value) return
+  error.value = ''; notice.value = ''
+  const movable = data.value.jobs.filter((j) => !j.instructorId || rebalance.value)
+  const fixed = byWorker(data.value.jobs, new Set(movable.map((j) => j.id)))
+  const res = optimizeAssignments({ jobs: movable, fixed, workers: data.value.workers, zones: data.value.zones, cfg, priority: priority.value / 100 })
+  const byId = new Map(data.value.jobs.map((j) => [j.id, j]))
+  proposals.value = Object.entries(res.assignments)
+    .filter(([jobId, wid]) => byId.get(jobId)!.instructorId !== wid)
+    .map(([jobId, wid]) => ({ job: byId.get(jobId)!, workerId: wid }))
+    .sort((a, b) => a.job.start - b.job.start)
+  leftOver.value = res.unassigned.filter((u) => !byId.get(u.job.id)!.instructorId).map((u) => ({ job: byId.get(u.job.id)!, reasons: u.reasons }))
+  for (const k of Object.keys(picked)) delete picked[k]
+  for (const p of proposals.value) picked[p.job.id] = true
+  suggested.value = true
+}
+function selectAll(v: boolean) { for (const p of proposals.value) picked[p.job.id] = v }
+
+async function assignOne(j: PlanJob, workerId: string) {
+  error.value = ''; notice.value = ''; busy.value = j.id
+  try {
+    await setInstructor(j, workerId)
+    notice.value = `Assigned to ${nameOf(workerId)}.`
+    delete choice[j.id]
+    await load(false)
+  } catch (e: any) { error.value = e?.message ?? 'Could not assign' } finally { busy.value = '' }
+}
+
+async function unassignOne(j: PlanJob) {
+  error.value = ''; notice.value = ''; busy.value = j.id
+  const { error: err } = await supabase.from('bookings').update({ instructor_id: null, status: 'pending' }).eq('id', j.id)
+  busy.value = ''
+  if (err) { error.value = err.message; return }
+  await load(false)
+}
+
+/** Check the database's own availability rule, then assign. */
+async function setInstructor(j: PlanJob, workerId: string) {
+  const { data: free, error: rErr } = await supabase.rpc('can_instructor_take_booking', { p_instructor_id: workerId, p_start: iso(j.start), p_end: iso(j.end), p_exclude_booking_id: j.id })
+  if (rErr) throw rErr
+  if (!free) throw new Error(`${nameOf(workerId)} is unavailable then (conflict, buffer or daily limit).`)
+  const { error: err } = await supabase.from('bookings').update({ instructor_id: workerId, status: 'confirmed' }).eq('id', j.id)
+  if (err) throw err
+}
+
+async function applySelected() {
+  error.value = ''; notice.value = ''; applying.value = true
+  let ok = 0
+  const failed: string[] = []
+  // Moves first would free time for later ones, so apply in time order and report any that the database refuses
+  for (const p of proposals.value.filter((x) => picked[x.job.id])) {
+    try { await setInstructor(p.job, p.workerId); ok++ } catch (e: any) { failed.push(`${p.job.swimmer} (${fmtDateTime(iso(p.job.start))}): ${e?.message ?? 'failed'}`) }
+  }
+  applying.value = false
+  notice.value = ok ? `Assigned ${ok} lesson${ok === 1 ? '' : 's'}.` : ''
+  if (failed.length) error.value = `${failed.length} could not be applied: ${failed.join(' · ')}`
+  suggested.value = false; proposals.value = []
+  await load(false)
+}
+
+const slotGroups = computed(() => {
+  if (!data.value) return []
+  const d = data.value
+  const [oh, om] = slotCfg.open.split(':').map(Number)
+  const [ch, cm] = slotCfg.close.split(':').map(Number)
+  const groups = new Map<string, Job[]>()
+  for (const j of d.jobs) if (j.instructorId) (groups.get(`${j.instructorId}|${j.date}`) ?? groups.set(`${j.instructorId}|${j.date}`, []).get(`${j.instructorId}|${j.date}`)!).push(j)
+  const slots = findOpenSlots(groups, d.workers, [...d.zones.keys()].filter((id) => d.zoneActive[id] !== false), d.zones, cfg, {
+    lessonMinutes: slotCfg.lessonMinutes, dayStartMin: oh * 60 + om, dayEndMin: ch * 60 + cm, maxExtraDrive: slotCfg.maxExtraDrive, toEpoch: (date, mins) => minutesToMs(date, mins),
+  })
+  const nowMs = Date.now()
+  const merged = new Map<string, { key: string; date: string; workerName: string; start: number; end: number; free: number; zones: { zoneId: string; extra: number }[] }>()
+  for (const s of slots) {
+    if (s.windowEnd <= nowMs) continue
+    const key = `${s.workerId}|${s.date}|${s.windowStart}|${s.windowEnd}`
+    const g = merged.get(key) ?? merged.set(key, { key, date: s.date, workerName: s.workerName, start: Math.max(s.windowStart, nowMs), end: s.windowEnd, free: s.freeMinutes, zones: [] }).get(key)!
+    g.zones.push({ zoneId: s.zoneId, extra: s.extraDriveMinutes })
+  }
+  return [...merged.values()].map((g) => ({ ...g, zones: g.zones.sort((a, b) => a.extra - b.extra).slice(0, 4) })).slice(0, SLOT_LIMIT)
+})
+
+async function load(showSpinner = true) {
+  if (from.value > to.value) { error.value = 'The start date must be before the end date.'; return }
+  if (showSpinner) loading.value = true
+  error.value = showSpinner ? '' : error.value
+  try {
+    data.value = await loadPlanData(from.value, to.value)
+    suggested.value = false; proposals.value = []
+  } catch (e: any) { error.value = e?.message ?? 'Could not load lessons' } finally { loading.value = false }
+}
+
+onMounted(() => { load() })
+</script>
