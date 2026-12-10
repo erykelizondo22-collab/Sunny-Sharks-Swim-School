@@ -4,13 +4,13 @@
 
     <header class="sticky top-0 z-40 bg-surface/95 backdrop-blur-sm border-b border-gray-100">
       <nav class="container-app" aria-label="Main navigation">
-        <div class="flex items-center justify-between h-16">
+        <div class="flex items-center justify-between h-auto min-h-16 py-1">
           <router-link to="/" class="flex items-center gap-2" :aria-label="`${brandName} home`">
-            <img v-if="logo" :src="logo.url" :alt="logo.alt || ''" class="h-9 w-auto max-w-[10rem] object-contain" />
+            <img v-if="logo" :src="logo.url" :alt="logo.alt || ''" class="w-auto max-w-[14rem] object-contain" :style="{ height: logoHeight + 'px' }" />
             <svg v-else class="w-8 h-8 text-primary" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/>
             </svg>
-            <span class="font-heading font-bold text-xl text-text">{{ brandName }}</span>
+            <span v-if="!logo || content.nav.show_name_with_logo" class="font-heading font-bold text-xl text-text">{{ brandName }}</span>
           </router-link>
 
           <div class="hidden md:flex items-center gap-8">
@@ -95,6 +95,7 @@ const siteConfigStore = useSiteConfigStore()
 const mobileMenuOpen = ref(false)
 
 const branding = computed(() => siteConfigStore.branding)
+const logoHeight = computed(() => Math.min(72, Math.max(20, Number(content.value.nav.logo_height) || 36)))
 const brandName = computed(() => branding.value?.brand_name || 'Sunny Sharks Swim School')
 const content = computed(() => siteConfigStore.content)
 const logo = computed(() => siteConfigStore.media.logo ?? null)

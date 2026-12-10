@@ -42,7 +42,7 @@ export interface ContentConfig {
   faq: Faq[]
   footer: { blurb: string; copyright: string; links: NavLink[]; show_portal_links: boolean }
   site: { title: string; description: string }
-  nav: { links: NavLink[]; cta_text: string; login_text: string }
+  nav: { links: NavLink[]; cta_text: string; login_text: string; logo_height: number; show_name_with_logo: boolean }
   contact: { heading: string; intro: string; email_label: string; phone_label: string; area_label: string; extra_body: string }
   home_blocks: Block[]
   pages: CustomPage[]
@@ -104,7 +104,7 @@ export const DEFAULT_CONTENT: ContentConfig = {
     links: [{ label: 'Packages', url: '/packages' }, { label: 'About Us', url: '/about' }, { label: 'Contact', url: '/contact' }],
   },
   site: { title: '', description: '' },
-  nav: { links: [{ label: 'Packages', url: '/packages' }, { label: 'About', url: '/about' }, { label: 'Contact', url: '/contact' }], cta_text: 'Get Started', login_text: 'Log in' },
+  nav: { links: [{ label: 'Packages', url: '/packages' }, { label: 'About', url: '/about' }, { label: 'Contact', url: '/contact' }], cta_text: 'Get Started', login_text: 'Log in', logo_height: 36, show_name_with_logo: true },
   contact: {
     heading: 'Contact us',
     intro: 'Questions, custom packages, or want to check that we serve your neighborhood? Reach out.',

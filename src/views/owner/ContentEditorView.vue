@@ -161,6 +161,20 @@
           <button type="button" class="btn-outline px-4 py-2" @click="ls.list.push({ label: '', url: '' })">+ Add link</button>
         </div>
         <div class="card p-6 space-y-4">
+          <h2 class="font-semibold">Logo in the header</h2>
+          <p class="text-sm text-gray-500">Upload or replace the logo in <router-link to="/owner/media" class="text-primary hover:underline">Media</router-link>. Size and name display are set here.</p>
+          <div>
+            <label class="label" for="n-lh">Logo height: {{ draft.nav.logo_height }}px</label>
+            <input id="n-lh" v-model.number="draft.nav.logo_height" type="range" min="20" max="72" step="2" class="w-full" />
+          </div>
+          <label class="flex items-center gap-2"><input v-model="draft.nav.show_name_with_logo" type="checkbox" class="w-4 h-4" /> Also show the business name next to the logo</label>
+          <div class="flex items-center gap-2 rounded-lg border border-gray-200 p-3 bg-white">
+            <img v-if="logoUrl" :src="logoUrl" alt="Logo preview" class="w-auto max-w-[14rem] object-contain" :style="{ height: draft.nav.logo_height + 'px' }" />
+            <span v-else class="text-sm text-gray-400">No logo uploaded yet</span>
+            <span v-if="!logoUrl || draft.nav.show_name_with_logo" class="font-heading font-bold text-xl">{{ brandPreview }}</span>
+          </div>
+        </div>
+        <div class="card p-6 space-y-4">
           <h2 class="font-semibold">Header buttons</h2>
           <div class="grid sm:grid-cols-2 gap-4">
             <div><label class="label" for="n-cta">Main button text</label><input id="n-cta" v-model="draft.nav.cta_text" class="input" placeholder="Leave empty to hide" /></div>
@@ -243,6 +257,8 @@ import BlockEditor from '@/components/BlockEditor.vue'
 import { todayET } from '@/utils/format'
 
 const store = useSiteConfigStore()
+const logoUrl = computed(() => store.media.logo?.url ?? '')
+const brandPreview = computed(() => store.branding?.brand_name || 'Sunny Sharks Swim School')
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v))
 
 const draft = ref<ContentConfig>(withContentDefaults(null))
@@ -354,6 +370,7 @@ async function save() {
 
 onMounted(async () => {
   try { await store.fetchConfig(true) } catch (e) { error.value = e instanceof Error ? e.message : 'Could not load content' }
+  store.fetchMedia().catch(() => {})
   load()
   loadingConfig.value = false
 })
