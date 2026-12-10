@@ -149,3 +149,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
 $$;
 REVOKE ALL ON FUNCTION public.get_public_instructors() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_public_instructors() TO anon, authenticated, service_role;
+
+-- Also pin search_path on the (non-definer) RLS helper functions
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT p.oid::regprocedure AS sig FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public' AND p.prokind = 'f'
+              AND p.proname IN ('handle_updated_at','is_instructor','is_client','current_instructor_id','is_owner')
+              AND NOT EXISTS (SELECT 1 FROM unnest(COALESCE(p.proconfig, '{}'::text[])) c WHERE c LIKE 'search_path=%')
+  LOOP
+    EXECUTE format('ALTER FUNCTION %s SET search_path = public', r.sig);
+  END LOOP;
+END $$;
