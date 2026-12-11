@@ -337,6 +337,7 @@ export interface PayoutSummary {
     totalMileagePay: number;
     totalMileageMiles: number;
     grossRevenue: number;
+    cardFees: number;
     netMargin: number;
   };
 }

@@ -39,7 +39,7 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
   if (err) throw err
 
   const perLesson: Record<string, number> = {}
-  for (const x of p.data ?? []) perLesson[(x as any).id] = (x as any).lesson_count > 0 ? Math.round((x as any).price_cents / (x as any).lesson_count) : 0
+  for (const x of p.data ?? []) perLesson[(x as any).id] = (x as any).lesson_count > 0 ? Math.round(((x as any).price_cents - ((x as any).price_cents * 0.029 + 30)) / (x as any).lesson_count) : 0
 
   const zones = new Map<string, ZoneGeo>()
   const zoneNames: Record<string, string> = {}

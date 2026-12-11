@@ -22,9 +22,10 @@
     <p v-if="store.loading" class="text-gray-500">Loading…</p>
 
     <template v-if="store.payouts">
-      <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
         <div class="card p-5"><p class="text-sm text-gray-500">Lessons completed</p><p class="text-3xl font-bold mt-1">{{ store.totalLessons }}</p></div>
         <div class="card p-5"><p class="text-sm text-gray-500">Revenue</p><p class="text-3xl font-bold mt-1">{{ money(store.totalRevenue) }}</p></div>
+        <div class="card p-5"><p class="text-sm text-gray-500">Card fees (Stripe)</p><p class="text-3xl font-bold mt-1">{{ money(store.totalCardFees) }}</p></div>
         <div class="card p-5"><p class="text-sm text-gray-500">Instructor pay + mileage</p><p class="text-3xl font-bold mt-1">{{ money(store.totalInstructorPay + store.totalMileagePay) }}</p></div>
         <div class="card p-5"><p class="text-sm text-gray-500">Net margin</p><p class="text-3xl font-bold mt-1" :class="store.netMargin < 0 ? 'text-red-600' : 'text-green-700'">{{ money(store.netMargin) }}</p></div>
       </div>
@@ -49,7 +50,7 @@
           </tbody>
         </table>
       </div>
-      <p class="text-xs text-gray-500 mt-3">Revenue per lesson is the package price divided by the number of lessons in it.</p>
+      <p class="text-xs text-gray-500 mt-3">Revenue per lesson is the package price divided by the number of lessons in it. Card fees are Stripe’s 2.9% + 30¢ on each package paid online, spread across its lessons; credits you add by hand carry no fee. Net margin = revenue − card fees − instructor pay − mileage.</p>
     </template>
   </div>
 </template>

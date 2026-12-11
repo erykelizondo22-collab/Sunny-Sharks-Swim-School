@@ -27,7 +27,7 @@
         <div class="card p-5"><p class="text-sm text-gray-500">Time spent teaching</p><p class="text-3xl font-bold mt-1">{{ Math.round(current.utilization * 100) }}%</p>
           <p class="text-sm mt-1" :class="current.conflicts ? 'text-red-600' : 'text-gray-500'">{{ current.conflicts ? `${current.conflicts} tight/impossible connection${current.conflicts === 1 ? '' : 's'}` : 'No impossible connections' }}</p></div>
       </div>
-      <p class="text-xs text-gray-500 mb-6">Estimates: revenue per lesson is the package price ÷ lessons in it; mileage is estimated from drive times (instructors are paid on the miles they log). Customers’ exact coordinates aren’t stored, so drive times are zone-to-zone unless an address has coordinates.</p>
+      <p class="text-xs text-gray-500 mb-6">Estimates: revenue per lesson is the package price minus Stripe’s card fee (2.9% + 30¢), ÷ lessons in it; mileage is estimated from drive times (instructors are paid on the miles they log). Customers’ exact coordinates aren’t stored, so drive times are zone-to-zone unless an address has coordinates.</p>
 
       <!-- Tabs -->
       <div class="flex gap-2 mb-6 border-b border-gray-200" role="tablist">

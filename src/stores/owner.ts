@@ -12,6 +12,7 @@ export const useOwnerStore = defineStore('owner', () => {
   const totalRevenue = computed(() => payouts.value?.totals.grossRevenue ?? 0)
   const totalInstructorPay = computed(() => payouts.value?.totals.totalInstructorPay ?? 0)
   const totalMileagePay = computed(() => payouts.value?.totals.totalMileagePay ?? 0)
+  const totalCardFees = computed(() => payouts.value?.totals.cardFees ?? 0)
   const netMargin = computed(() => payouts.value?.totals.netMargin ?? 0)
   const instructorSummaries = computed(() => payouts.value?.instructors ?? [])
 
@@ -59,6 +60,7 @@ export const useOwnerStore = defineStore('owner', () => {
     totalRevenue,
     totalInstructorPay,
     totalMileagePay,
+    totalCardFees,
     netMargin,
     instructorSummaries,
     fetchPayouts,

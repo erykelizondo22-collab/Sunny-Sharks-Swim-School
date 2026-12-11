@@ -24,7 +24,6 @@
         </div>
 
         <p v-if="checkoutError" class="text-center text-red-600 mt-6" role="alert">{{ checkoutError }}</p>
-        <p class="text-center text-sm text-gray-500 mt-4">A small convenience fee (about 3%) is added at checkout to cover card processing. You will see the exact amount before you pay.</p>
 
         <div class="text-center mt-12">
           <p class="text-gray-600 mb-4">Need a custom package? <router-link to="/contact" class="text-primary hover:underline font-medium">Contact us</router-link> for personalized options.</p>

@@ -94,5 +94,5 @@ Two possible causes (the **Check upload setup** button on Owner → Media tells 
 Migration `20260101000010_group_split_pay.sql` adds `lesson_groups` / `lesson_group_members`. A client creates a group (up to 4 families) and shares the 6-character code; each family pays its own `group_8` share ($280 / 8 lessons) via Stripe and receives its own credit. The webhook marks the member paid. Owners see all groups under Owner > Groups; schedule each family's sessions from Lessons / Routes.
 
 
-## Convenience fee
-`create-checkout` adds a "Convenience fee (card processing)" line item so Stripe's cost (2.9% + 30c by default, grossed up) is paid by the customer. Disclosed on the Packages and Group pages. Change or disable with Supabase secrets `CONVENIENCE_FEE_PCT` and `CONVENIENCE_FEE_FIXED_CENTS` (set both to 0 to turn it off). Credits and revenue use the package price only; the fee is excluded.
+## Card fees in the numbers
+The business absorbs Stripe's fee (default 2.9% + 30c per payment; override with function secrets `STRIPE_FEE_PCT` and `STRIPE_FEE_FIXED_CENTS`). `owner-payouts` subtracts it from the margin for credits paid through Stripe (manually added credits carry no fee), spread across the lessons in the package. The Routes planner uses the same estimate.

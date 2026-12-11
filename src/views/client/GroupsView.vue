@@ -5,7 +5,6 @@
       <p class="text-gray-600">Team up with up to 4 families. Each family pays its own share — {{ price }} for 8 lessons.</p>
     </div>
 
-    <p class="text-sm text-gray-500 mb-4">A small convenience fee (about 3%) is added at checkout to cover card processing. You will see the exact amount before you pay.</p>
     <p v-if="error" class="text-red-600 mb-4" role="alert">{{ error }}</p>
     <p v-if="notice" class="text-green-700 mb-4" role="status">{{ notice }}</p>
 

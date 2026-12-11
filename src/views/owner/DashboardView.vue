@@ -24,6 +24,7 @@
         <dl v-if="owner.payouts" class="grid grid-cols-2 gap-4">
           <div><dt class="text-sm text-gray-500">Lessons</dt><dd class="text-2xl font-bold">{{ owner.totalLessons }}</dd></div>
           <div><dt class="text-sm text-gray-500">Revenue</dt><dd class="text-2xl font-bold">{{ money(owner.totalRevenue) }}</dd></div>
+          <div><dt class="text-sm text-gray-500">Card fees</dt><dd class="text-2xl font-bold">{{ money(owner.totalCardFees) }}</dd></div>
           <div><dt class="text-sm text-gray-500">Instructor pay</dt><dd class="text-2xl font-bold">{{ money(owner.totalInstructorPay + owner.totalMileagePay) }}</dd></div>
           <div><dt class="text-sm text-gray-500">Net margin</dt><dd class="text-2xl font-bold">{{ money(owner.netMargin) }}</dd></div>
         </dl>
