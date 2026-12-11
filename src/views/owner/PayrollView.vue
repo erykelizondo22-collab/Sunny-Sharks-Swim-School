@@ -186,6 +186,8 @@
               <button type="button" class="btn-outline px-4 py-3" @click="saveLevel(l)">Save</button>
               <button type="button" class="btn-ghost px-4 py-3" @click="deleteLevel(l)">Remove</button>
             </div>
+            <p v-if="error" class="text-red-600 text-sm" role="alert">{{ error }}</p>
+            <p v-if="notice" class="text-green-700 text-sm" role="status">{{ notice }}</p>
             <div class="flex flex-wrap items-end gap-3 pt-2 border-t border-gray-100">
               <div class="flex-1 min-w-[10rem]"><label class="label" for="lv-new-n">New level</label><input id="lv-new-n" v-model="newLevel.name" class="input" placeholder="e.g. 1 year experience" /></div>
               <div><label class="label" for="lv-new-r">Teaching pay ($/hr)</label><input id="lv-new-r" v-model.number="newLevel.dollars" type="number" min="0" step="0.25" class="input w-32" /></div>
