@@ -12,7 +12,7 @@ Deno.serve(async (req) => {
     const supabase = getSupabaseClient(req);
     const { action, bookingId, instructorId, scheduledStart, scheduledEnd } = await req.json();
 
-    // Conflicts, buffers and the daily cap are checked in SQL (Eastern-time aware)
+    // Conflicts, weekly/monthly hours and the daily cap are checked in SQL (Eastern-time aware)
     const canTake = async (instId: string, start: string, end: string, excludeId: string) => {
       const { data, error } = await supabase.rpc('can_instructor_take_booking', {
         p_instructor_id: instId,
@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
       const start = scheduledStart ?? booking.scheduled_start;
       const end = scheduledEnd ?? booking.scheduled_end;
       if (!(await canTake(instructorId, start, end, bookingId))) {
-        return errorResponse('Instructor is unavailable (outside their weekly hours, a conflict, buffer, or daily limit)', 409);
+        return errorResponse('Instructor is unavailable (outside their weekly hours, a conflict, or daily limit)', 409);
       }
 
       const { error } = await supabase

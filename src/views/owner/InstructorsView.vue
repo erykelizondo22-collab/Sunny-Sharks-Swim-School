@@ -81,7 +81,6 @@
               <div><label class="label" :for="`hr-${r.id}`">Hourly pay ($)</label><input :id="`hr-${r.id}`" v-model.number="r.hourly" type="number" min="0" step="0.5" class="input" /></div>
               <div><label class="label" :for="`mr-${r.id}`">Mileage ($/mile)</label><input :id="`mr-${r.id}`" v-model.number="r.mileage" type="number" min="0" step="0.01" class="input" /></div>
               <div><label class="label" :for="`md-${r.id}`">Max lessons / day</label><input :id="`md-${r.id}`" v-model.number="r.max_daily_lessons" type="number" min="1" class="input" /></div>
-              <div><label class="label" :for="`bf-${r.id}`">Buffer (minutes)</label><input :id="`bf-${r.id}`" v-model.number="r.buffer_minutes" type="number" min="0" class="input" /></div>
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
@@ -159,7 +158,7 @@ const auth = useAuthStore()
 
 interface Row {
   id: string; name: string; email: string; originalEmail: string; phone: string; worker_type: string; zelle_contact: string; tax_override: string; bio: string; public_title: string; specialties_text: string
-  hours: Record<number, { start: string; end: string }[]>; max_daily_lessons: number; buffer_minutes: number; hourly: number; mileage: number
+  hours: Record<number, { start: string; end: string }[]>; max_daily_lessons: number; hourly: number; mileage: number
   is_active: boolean; show_on_site: boolean; photo_path: string | null
 }
 const rows = ref<Row[]>([])
@@ -210,7 +209,7 @@ async function load() {
     id: p.id, name: p.profiles?.full_name ?? '', email: p.profiles?.email ?? '', originalEmail: p.profiles?.email ?? '', phone: p.profiles?.phone ?? '',
     worker_type: p.worker_type ?? 'contractor', zelle_contact: p.zelle_contact ?? '', tax_override: p.income_tax_override_pct == null ? '' : String(p.income_tax_override_pct),
     bio: p.bio ?? '', public_title: p.public_title ?? '', specialties_text: (p.specialties ?? []).join(', '),
-    hours: hoursFor(p.id, av ?? []), max_daily_lessons: p.max_daily_lessons, buffer_minutes: p.buffer_minutes,
+    hours: hoursFor(p.id, av ?? []), max_daily_lessons: p.max_daily_lessons,
     hourly: p.hourly_rate_cents / 100, mileage: (p.mileage_rate_cents_per_mile ?? 0) / 100,
     is_active: p.is_active, show_on_site: !!p.show_on_site, photo_path: p.photo_path ?? null,
   }))
@@ -251,7 +250,6 @@ async function save(r: Row) {
     public_title: r.public_title.trim() || null,
     specialties: r.specialties_text.split(',').map((s) => s.trim()).filter(Boolean),
     max_daily_lessons: Math.max(1, Math.round(r.max_daily_lessons || 1)),
-    buffer_minutes: Math.max(0, Math.round(r.buffer_minutes || 0)),
     hourly_rate_cents: Math.max(0, Math.round((r.hourly || 0) * 100)),
     mileage_rate_cents_per_mile: Math.max(0, Math.round((r.mileage || 0) * 100)),
     is_active: r.is_active,

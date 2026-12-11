@@ -60,7 +60,7 @@
           </div>
           <div><label class="label" for="s-mph">Average driving speed (mph)</label><input id="s-mph" v-model.number="cfg.avgMph" type="number" min="10" max="70" class="input" /></div>
           <div><label class="label" for="s-intra">Drive within a zone (minutes)</label><input id="s-intra" v-model.number="cfg.intraZoneMinutes" type="number" min="1" max="60" class="input" /></div>
-          <div><label class="label" for="s-chg">Parking &amp; setup between lessons (min)</label><input id="s-chg" v-model.number="cfg.changeoverMinutes" type="number" min="0" max="30" class="input" /></div>
+          <div><label class="label" for="s-chg">Buffer added to each drive (min)</label><input id="s-chg" v-model.number="cfg.changeoverMinutes" type="number" min="0" max="30" class="input" /></div>
         </div>
       </details>
 
@@ -363,7 +363,7 @@ async function unassignOne(j: PlanJob) {
 async function setInstructor(j: PlanJob, workerId: string) {
   const { data: free, error: rErr } = await supabase.rpc('can_instructor_take_booking', { p_instructor_id: workerId, p_start: iso(j.start), p_end: iso(j.end), p_exclude_booking_id: j.id })
   if (rErr) throw rErr
-  if (!free) throw new Error(`${nameOf(workerId)} is unavailable then (conflict, buffer or daily limit).`)
+  if (!free) throw new Error(`${nameOf(workerId)} is unavailable then (outside their hours, a conflict, or the daily limit).`)
   const { error: err } = await supabase.from('bookings').update({ instructor_id: workerId, status: 'confirmed' }).eq('id', j.id)
   if (err) throw err
 }

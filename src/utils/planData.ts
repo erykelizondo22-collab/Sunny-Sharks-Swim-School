@@ -35,7 +35,7 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
       .gte('scheduled_start', etToIso(from, '00:00'))
       .lt('scheduled_start', etToIso(addDays(to, 1), '00:00'))
       .order('scheduled_start'),
-    supabase.from('instructor_profiles').select('id, hourly_rate_cents, mileage_rate_cents_per_mile, buffer_minutes, max_daily_lessons, profiles(full_name)').eq('is_active', true),
+    supabase.from('instructor_profiles').select('id, hourly_rate_cents, mileage_rate_cents_per_mile, max_daily_lessons, profiles(full_name)').eq('is_active', true),
     supabase.from('zones').select('id, display_name, lat, lng, is_active, drive_time_minutes_to'),
     supabase.from('packages').select('id, price_cents, lesson_count'),
     supabase.from('instructor_availability').select('instructor_id, weekday, start_time, end_time'),
@@ -67,7 +67,7 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
   }
   const workers: Worker[] = ((i.data ?? []) as any[]).map((x) => ({
     id: x.id, name: x.profiles?.full_name ?? 'Unnamed', hours: hoursBy.get(x.id) ?? [], approvedMonths: monthsBy.get(x.id) ?? new Set<string>(), dated: datedBy.get(x.id) ?? new Map(), rateCents: x.hourly_rate_cents,
-    mileCents: x.mileage_rate_cents_per_mile ?? 0, bufferMinutes: x.buffer_minutes ?? 15, maxDaily: x.max_daily_lessons ?? 6,
+    mileCents: x.mileage_rate_cents_per_mile ?? 0, maxDaily: x.max_daily_lessons ?? 6,
   }))
   const jobs: PlanJob[] = ((b.data ?? []) as any[]).map((x) => {
     const a = x.address ?? {}

@@ -63,7 +63,6 @@ export interface Worker {
   dated?: Map<string, { start: number; end: number }[]>
   rateCents: number        // hourly
   mileCents: number        // per mile
-  bufferMinutes: number
   maxDaily: number
 }
 
@@ -133,9 +132,12 @@ export function leg(a: Job, b: Job, zones: Map<string, ZoneGeo>, cfg: RoutingCon
   return { minutes, miles: (minutes * cfg.avgMph) / 60 }
 }
 
-/** Gap (minutes) the instructor needs between two lessons: the drive plus changeover, and never less than their buffer. */
-export function requiredGap(l: Leg, bufferMinutes: number, cfg: RoutingConfig): number {
-  return Math.max(bufferMinutes, l.minutes === 0 ? 0 : l.minutes + cfg.changeoverMinutes)
+/**
+ * Gap (minutes) the instructor needs between two lessons: the drive plus a short buffer (`changeoverMinutes`, 5 by default).
+ * Same address (for example two siblings) needs no gap at all: the lessons can run back to back.
+ */
+export function requiredGap(l: Leg, cfg: RoutingConfig): number {
+  return l.minutes === 0 ? 0 : l.minutes + cfg.changeoverMinutes
 }
 
 export interface DayStats {
@@ -155,7 +157,7 @@ export interface DayStats {
 export interface PlannedLeg extends Leg { fromId: string; toId: string; gapMinutes: number; neededMinutes: number; ok: boolean }
 
 /** Evaluate one instructor's day (jobs must all be on the same date). */
-export function evaluateDay(jobs: Job[], w: Pick<Worker, 'rateCents' | 'mileCents' | 'bufferMinutes'>, zones: Map<string, ZoneGeo>, cfg: RoutingConfig): { stats: DayStats; legs: PlannedLeg[]; ordered: Job[] } {
+export function evaluateDay(jobs: Job[], w: Pick<Worker, 'rateCents' | 'mileCents'>, zones: Map<string, ZoneGeo>, cfg: RoutingConfig): { stats: DayStats; legs: PlannedLeg[]; ordered: Job[] } {
   const ordered = [...jobs].sort((a, b) => a.start - b.start || a.end - b.end)
   const legs: PlannedLeg[] = []
   let drive = 0, miles = 0, idle = 0, teach = 0, revenue = 0
@@ -167,7 +169,7 @@ export function evaluateDay(jobs: Job[], w: Pick<Worker, 'rateCents' | 'mileCent
     const prev = ordered[i - 1]
     const l = leg(prev, j, zones, cfg)
     const gap = (j.start - prev.end) / 60000
-    const needed = requiredGap(l, w.bufferMinutes, cfg)
+    const needed = requiredGap(l, cfg)
     const ok = gap >= needed
     legs.push({ ...l, fromId: prev.id, toId: j.id, gapMinutes: gap, neededMinutes: needed, ok })
     if (!ok) problems.push({ fromId: prev.id, toId: j.id, gap, needed })
@@ -195,7 +197,7 @@ export function canAdd(existing: Job[], job: Job, w: Worker, zones: Map<string, 
   const i = ordered.indexOf(job)
   const check = (from: Job, to: Job) => {
     if (to.start < from.end) return 'overlaps another lesson'
-    const need = requiredGap(leg(from, to, zones, cfg), w.bufferMinutes, cfg)
+    const need = requiredGap(leg(from, to, zones, cfg), cfg)
     return (to.start - from.end) / 60000 >= need ? null : 'not enough time to drive there'
   }
   if (i > 0) { const r = check(ordered[i - 1], job); if (r) return { ok: false, reason: r } }
@@ -393,8 +395,8 @@ export function findOpenSlots(
           const direct = prev && next ? leg(prev, next, zones, cfg).minutes : 0
           const extra = Math.max(0, t1.minutes + t2.minutes - direct)
           if (extra > opt.maxExtraDrive) continue
-          const from = prev ? prev.end + requiredGap(t1, w.bufferMinutes, cfg) * 60000 : win.open
-          const to = next ? next.start - requiredGap(t2, w.bufferMinutes, cfg) * 60000 : win.close
+          const from = prev ? prev.end + requiredGap(t1, cfg) * 60000 : win.open
+          const to = next ? next.start - requiredGap(t2, cfg) * 60000 : win.close
           const free = (to - from - L) / 60000
           if (free < 0) continue
           out.push({ workerId: wid, workerName: w.name, date, windowStart: from, windowEnd: to, freeMinutes: Math.round(free), zoneId: z, extraDriveMinutes: Math.round(extra), after: prev?.id, before: next?.id })
@@ -418,12 +420,12 @@ export function mapsRouteUrl(addresses: string[]): string | null {
 
 /**
  * The fewest instructors that could teach these lessons (all on one day), packed first-fit by start time.
- * Honors drive time between homes, the buffer between lessons and the daily maximum, but ignores weekly hours
+ * Honors drive time plus the short buffer between homes (none at the same address) and the daily maximum, but ignores weekly hours
  * (it answers "how many people do the lessons need?", not "who is scheduled?"). Returns one lesson list per instructor.
  */
-export function minInstructorsForDay(jobs: Job[], zones: Map<string, ZoneGeo>, cfg: RoutingConfig, bufferMinutes: number, maxDaily: number): Job[][] {
+export function minInstructorsForDay(jobs: Job[], zones: Map<string, ZoneGeo>, cfg: RoutingConfig, maxDaily: number): Job[][] {
   const lanes: Job[][] = []
-  const probe: Worker = { id: 'virtual', name: 'virtual', rateCents: 0, mileCents: 0, bufferMinutes, maxDaily }
+  const probe: Worker = { id: 'virtual', name: 'virtual', rateCents: 0, mileCents: 0, maxDaily }
   for (const job of [...jobs].sort((a, b) => a.start - b.start || a.end - b.end)) {
     const lane = lanes.find((l) => canAdd(l, job, probe, zones, cfg).ok)
     if (lane) lane.push(job)

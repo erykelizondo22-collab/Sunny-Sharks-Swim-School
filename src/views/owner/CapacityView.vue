@@ -73,7 +73,7 @@
           <label class="label" for="c-mode">Plan for</label>
           <select id="c-mode" v-model="mode" class="input"><option value="peak">The busiest day of each weekday</option><option value="avg">A typical day (average)</option></select>
         </div>
-        <p class="text-xs text-gray-500 max-w-xl pb-2">Every lesson is 30 minutes. To count instructors, lessons are packed onto as few people as possible, leaving the buffer you set for each instructor plus the drive time between homes.</p>
+        <p class="text-xs text-gray-500 max-w-xl pb-2">Every lesson is 30 minutes. To count instructors, lessons are packed onto as few people as possible, leaving the drive time plus a 5-minute buffer between homes. Lessons at the same address (like siblings) run back to back.</p>
       </div>
 
       <!-- Heat map -->
@@ -163,9 +163,8 @@ const data = ref<PlanData | null>(null)
 const loading = ref(true)
 const error = ref('')
 const mode = ref<'peak' | 'avg'>('peak')
-const BUFFER_DEFAULT = 15
 const MAXDAILY_DEFAULT = 6
-/** One 30-minute lesson plus about 15 minutes of buffer and driving, used to estimate how much more an instructor could take. */
+/** One 30-minute lesson plus about 15 minutes of driving and buffer, used to estimate how much more an instructor could take. */
 const CYCLE_MINUTES = 45
 
 /** Per date: the fewest instructors the lessons need, and how many of them are busy in each hour. */
@@ -173,12 +172,11 @@ const lanesByDate = computed(() => {
   const d = data.value
   const out = new Map<string, { count: number; byHour: Map<number, { lanes: number; lessons: number }> }>()
   if (!d) return out
-  const buffer = d.workers.length ? Math.round(d.workers.reduce((s, w) => s + w.bufferMinutes, 0) / d.workers.length) : BUFFER_DEFAULT
   const maxDaily = d.workers.length ? Math.max(...d.workers.map((w) => w.maxDaily)) : MAXDAILY_DEFAULT
   const byDate = new Map<string, Job[]>()
   for (const j of d.jobs) (byDate.get(j.date) ?? byDate.set(j.date, []).get(j.date)!).push(j)
   for (const [date, jobs] of byDate) {
-    const lanes = minInstructorsForDay(jobs, d.zones, DEFAULT_ROUTING, buffer, maxDaily)
+    const lanes = minInstructorsForDay(jobs, d.zones, DEFAULT_ROUTING, maxDaily)
     const byHour = new Map<number, { lanes: number; lessons: number }>()
     lanes.forEach((lane) => {
       const hours = new Set<number>()

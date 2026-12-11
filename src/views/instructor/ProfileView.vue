@@ -34,7 +34,6 @@
             </dd>
           </div>
           <div><dt class="text-gray-500">Max lessons per day</dt><dd class="font-medium">{{ info.max_daily_lessons }}</dd></div>
-          <div><dt class="text-gray-500">Buffer between lessons</dt><dd class="font-medium">{{ info.buffer_minutes }} minutes</dd></div>
           <div><dt class="text-gray-500">Hourly rate</dt><dd class="font-medium">{{ money(info.hourly_rate_cents) }}</dd></div>
           <div><dt class="text-gray-500">Mileage rate</dt><dd class="font-medium">{{ money(info.mileage_rate_cents_per_mile) }} / mile</dd></div>
           <div><dt class="text-gray-500">Start date</dt><dd class="font-medium">{{ fmtDate(info.hire_date) }}</dd></div>

@@ -232,7 +232,7 @@ async function loadClientData() {
 function toggleNew() { showNew.value = !showNew.value; error.value = ''; notice.value = '' }
 function clearClient() { filters.client = ''; router.replace({ query: {} }) }
 
-/** Ask the database whether the instructor is free (overlaps, buffer, daily cap). */
+/** Ask the database whether the instructor is free (hours, overlaps, daily cap). */
 async function instructorFree(instId: string, startIso: string, endIso: string, excludeId?: string): Promise<boolean> {
   const { data, error: err } = await supabase.rpc('can_instructor_take_booking', { p_instructor_id: instId, p_start: startIso, p_end: endIso, p_exclude_booking_id: excludeId ?? null })
   if (err) throw err
@@ -252,7 +252,7 @@ async function addLesson() {
   try {
     if (form.instructor_id && !completed) {
       const free = await instructorFree(form.instructor_id, start, end)
-      if (!free && !window.confirm('This instructor looks busy then (overlap, buffer time or daily limit). Add the lesson anyway?')) { saving.value = false; return }
+      if (!free && !window.confirm('This instructor looks busy then (outside their hours, an overlap or the daily limit). Add the lesson anyway?')) { saving.value = false; return }
     }
     const credit = credits.value.find((c) => c.id === form.credit_id)
     const addr = (await supabase.from('client_addresses').select('zone_id').eq('id', form.address_id).single())
@@ -293,7 +293,7 @@ async function saveEdit(b: any) {
     const changed = start !== b.scheduled_start || end !== b.scheduled_end || edit.instructor_id !== (b.instructor_id ?? '')
     if (edit.instructor_id && changed) {
       const free = await instructorFree(edit.instructor_id, start, end, b.id)
-      if (!free && !window.confirm('This instructor looks busy then (overlap, buffer time or daily limit). Save anyway?')) { busy.value = ''; return }
+      if (!free && !window.confirm('This instructor looks busy then (outside their hours, an overlap or the daily limit). Save anyway?')) { busy.value = ''; return }
     }
     const { error: err } = await supabase.from('bookings').update({
       scheduled_start: start, scheduled_end: end, instructor_id: edit.instructor_id || null, status: edit.status, notes: edit.notes.trim() || null,
