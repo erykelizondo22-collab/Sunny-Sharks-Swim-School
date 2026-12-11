@@ -3,6 +3,7 @@
 // and "open slot" finder. Pure functions (no Vue / Supabase) so they can be tested.
 //
 // Drive times come from, in order:
+//   0. real Google Maps legs when loaded (cfg.legs)
 //   1. exact coordinates on both addresses (straight-line miles x road factor)
 //   2. the drive-time table on the zones (drive_time_minutes_to), either direction
 //   3. the straight-line distance between the zones' centre points
@@ -19,6 +20,8 @@ export interface RoutingConfig {
   roadFactor: number
   /** Extra minutes needed to park, walk in and set up between lessons */
   changeoverMinutes: number
+  /** Real driving legs (e.g. from Google Maps), keyed `${fromAddressId}>${toAddressId}`; used before any estimate */
+  legs?: Map<string, Leg>
 }
 
 export const DEFAULT_ROUTING: RoutingConfig = { intraZoneMinutes: 8, avgMph: 30, roadFactor: 1.3, changeoverMinutes: 5 }
@@ -82,6 +85,10 @@ export function zoneMinutes(a: string, b: string, zones: Map<string, ZoneGeo>, c
 
 export function leg(a: Job, b: Job, zones: Map<string, ZoneGeo>, cfg: RoutingConfig): Leg {
   if (a.addressId && a.addressId === b.addressId) return { minutes: 0, miles: 0 }
+  if (cfg.legs && a.addressId && b.addressId) {
+    const real = cfg.legs.get(`${a.addressId}>${b.addressId}`)
+    if (real) return real
+  }
   const aLat = num(a.lat), aLng = num(a.lng), bLat = num(b.lat), bLng = num(b.lng)
   if (aLat !== null && aLng !== null && bLat !== null && bLng !== null) {
     const miles = haversineMiles(aLat, aLng, bLat, bLng) * cfg.roadFactor

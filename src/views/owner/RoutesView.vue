@@ -27,7 +27,12 @@
         <div class="card p-5"><p class="text-sm text-gray-500">Time spent teaching</p><p class="text-3xl font-bold mt-1">{{ Math.round(current.utilization * 100) }}%</p>
           <p class="text-sm mt-1" :class="current.conflicts ? 'text-red-600' : 'text-gray-500'">{{ current.conflicts ? `${current.conflicts} tight/impossible connection${current.conflicts === 1 ? '' : 's'}` : 'No impossible connections' }}</p></div>
       </div>
-      <p class="text-xs text-gray-500 mb-6">Estimates: revenue per lesson is the package price minus Stripe’s card fee (2.9% + 30¢), ÷ lessons in it; mileage is estimated from drive times (instructors are paid on the miles they log). Customers’ exact coordinates aren’t stored, so drive times are zone-to-zone unless an address has coordinates.</p>
+      <div class="flex flex-wrap items-center gap-3 mb-2 text-sm">
+        <span :class="mapsOk ? 'badge-success' : 'badge-warning'">{{ mapsOk ? 'Google Maps' : 'Estimated' }}</span>
+        <span class="text-gray-600">{{ mapsStatus }}</span>
+        <label class="flex items-center gap-2 ml-auto"><input v-model="useGoogle" type="checkbox" class="w-4 h-4" @change="applyGoogle()" /> Use Google Maps drive times</label>
+      </div>
+      <p class="text-xs text-gray-500 mb-6">Estimates: revenue per lesson is the package price minus Stripe’s card fee (2.9% + 30¢), ÷ lessons in it; mileage is estimated from drive times (instructors are paid on the miles they log). When Google Maps is connected, drive times between lessons on the same day are real road times; otherwise they are zone-to-zone estimates.</p>
 
       <!-- Tabs -->
       <div class="flex gap-2 mb-6 border-b border-gray-200" role="tablist">
@@ -197,6 +202,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { supabase } from '@/utils/supabase'
 import DayRoute from '@/components/DayRoute.vue'
+import { loadGoogleLegs } from '@/utils/googleLegs'
 import { buildDayPlans, loadPlanData, summarizePlan, zoneLabel, type PlanData, type PlanJob } from '@/utils/planData'
 import { DEFAULT_ROUTING, canAdd, dayCost, findOpenSlots, optimizeAssignments, type Job } from '@/utils/routing'
 import { addDays, etToIso, fmtDateTime, fmtTime, label, money, statusBadge, todayET } from '@/utils/format'
@@ -213,6 +219,9 @@ const notice = ref('')
 const tab = ref<(typeof TABS)[number]['id']>('assign')
 const priority = ref(50)
 const cfg = reactive({ ...DEFAULT_ROUTING })
+const useGoogle = ref(true)
+const mapsStatus = ref('')
+const mapsOk = ref(false)
 const rebalance = ref(false)
 const suggested = ref(false)
 const proposals = ref<{ job: PlanJob; workerId: string }[]>([])
@@ -381,6 +390,18 @@ const slotGroups = computed(() => {
   return [...merged.values()].map((g) => ({ ...g, zones: g.zones.sort((a, b) => a.extra - b.extra).slice(0, 4) })).slice(0, SLOT_LIMIT)
 })
 
+async function applyGoogle() {
+  cfg.legs = undefined; mapsOk.value = false
+  if (!useGoogle.value || !data.value) { mapsStatus.value = useGoogle.value ? '' : 'Using estimated drive times.'; return }
+  mapsStatus.value = 'Getting drive times from Google Maps…'
+  const r = await loadGoogleLegs(data.value.jobs)
+  if (r.error) { mapsStatus.value = /not set up/i.test(r.error) ? 'Using estimated drive times. Add your Google Maps key to use real ones (see the README).' : `Google Maps unavailable (${r.error}). Using estimated drive times.`; return }
+  cfg.legs = r.legs; mapsOk.value = r.used > 0
+  mapsStatus.value = r.used > 0
+    ? `Using Google Maps driving times for ${r.used} address pairs.${r.skippedDays ? ` ${r.skippedDays} day(s) had too many stops and use estimates.` : ''}`
+    : 'Using estimated drive times (no same-day address pairs to look up).'
+}
+
 async function load(showSpinner = true) {
   if (from.value > to.value) { error.value = 'The start date must be before the end date.'; return }
   if (showSpinner) loading.value = true
@@ -388,6 +409,7 @@ async function load(showSpinner = true) {
   try {
     data.value = await loadPlanData(from.value, to.value)
     suggested.value = false; proposals.value = []
+    await applyGoogle()
   } catch (e: any) { error.value = e?.message ?? 'Could not load lessons' } finally { loading.value = false }
 }
 

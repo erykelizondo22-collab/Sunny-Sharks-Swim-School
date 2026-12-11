@@ -96,3 +96,6 @@ Migration `20260101000010_group_split_pay.sql` adds `lesson_groups` / `lesson_gr
 
 ## Card fees in the numbers
 The business absorbs Stripe's fee (default 2.9% + 30c per payment; override with function secrets `STRIPE_FEE_PCT` and `STRIPE_FEE_FIXED_CENTS`). `owner-payouts` subtracts it from the margin for credits paid through Stripe (manually added credits carry no fee), spread across the lessons in the package. The Routes planner uses the same estimate.
+
+## Google Maps drive times (optional)
+The Routes page uses real driving times from Google when the Supabase secret `GOOGLE_MAPS_API_KEY` is set (Google Cloud: enable **Routes API**, create an API key restricted to the Routes API). The key is used only by the `owner-route-matrix` edge function, never in the browser. Without it, the planner falls back to zone-to-zone estimates.
