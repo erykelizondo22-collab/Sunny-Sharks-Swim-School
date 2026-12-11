@@ -415,3 +415,19 @@ export function mapsRouteUrl(addresses: string[]): string | null {
   const mid = list.slice(1, -1).slice(0, 8)
   return `https://www.google.com/maps/dir/?api=1&origin=${enc(list[0])}&destination=${enc(list[list.length - 1])}${mid.length ? `&waypoints=${mid.map(enc).join('%7C')}` : ''}&travelmode=driving`
 }
+
+/**
+ * The fewest instructors that could teach these lessons (all on one day), packed first-fit by start time.
+ * Honors drive time between homes, the buffer between lessons and the daily maximum, but ignores weekly hours
+ * (it answers "how many people do the lessons need?", not "who is scheduled?"). Returns one lesson list per instructor.
+ */
+export function minInstructorsForDay(jobs: Job[], zones: Map<string, ZoneGeo>, cfg: RoutingConfig, bufferMinutes: number, maxDaily: number): Job[][] {
+  const lanes: Job[][] = []
+  const probe: Worker = { id: 'virtual', name: 'virtual', rateCents: 0, mileCents: 0, bufferMinutes, maxDaily }
+  for (const job of [...jobs].sort((a, b) => a.start - b.start || a.end - b.end)) {
+    const lane = lanes.find((l) => canAdd(l, job, probe, zones, cfg).ok)
+    if (lane) lane.push(job)
+    else lanes.push([job])
+  }
+  return lanes
+}
