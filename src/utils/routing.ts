@@ -71,6 +71,7 @@ export interface Worker {
   /** Legal limits / break rule (see utils/rules.ts) */
   rules?: WorkRules
   rateCents: number        // hourly
+  travelRateCents?: number // hourly rate for paid driving/waiting between lessons (default: same as rateCents)
   mileCents: number        // per mile
   maxDaily: number
 }
@@ -170,7 +171,7 @@ export interface DayStats {
 export interface PlannedLeg extends Leg { fromId: string; toId: string; gapMinutes: number; neededMinutes: number; ok: boolean }
 
 /** Evaluate one instructor's day (jobs must all be on the same date). */
-export function evaluateDay(jobs: Job[], w: Pick<Worker, 'rateCents' | 'mileCents'>, zones: Map<string, ZoneGeo>, cfg: RoutingConfig): { stats: DayStats; legs: PlannedLeg[]; ordered: Job[] } {
+export function evaluateDay(jobs: Job[], w: Pick<Worker, 'rateCents' | 'mileCents' | 'travelRateCents'>, zones: Map<string, ZoneGeo>, cfg: RoutingConfig): { stats: DayStats; legs: PlannedLeg[]; ordered: Job[] } {
   const ordered = [...jobs].sort((a, b) => a.start - b.start || a.end - b.end)
   const legs: PlannedLeg[] = []
   let drive = 0, miles = 0, idle = 0, teach = 0, revenue = 0, paidGap = 0
@@ -193,7 +194,7 @@ export function evaluateDay(jobs: Job[], w: Pick<Worker, 'rateCents' | 'mileCent
     if (gap > 0 && !(brk > 0 && gap >= brk)) paidGap += gap
   })
   const span = ordered.length ? (ordered[ordered.length - 1].end - ordered[0].start) / 60000 : 0
-  const wage = Math.round((w.rateCents * (teach + paidGap)) / 60)
+  const wage = Math.round((w.rateCents * teach + (w.travelRateCents ?? w.rateCents) * paidGap) / 60)
   return {
     ordered, legs,
     stats: {

@@ -84,10 +84,11 @@
                 <label class="label" :for="`pl-${r.id}`">Pay level</label>
                 <select :id="`pl-${r.id}`" v-model="r.pay_level_id" class="input" @change="pickLevel(r)">
                   <option value="">Custom rate</option>
-                  <option v-for="l in levels" :key="l.id" :value="l.id">{{ l.name }} — ${{ (l.hourly_rate_cents / 100).toFixed(2) }}/hr</option>
+                  <option v-for="l in levels" :key="l.id" :value="l.id">{{ l.name }} — ${{ (l.hourly_rate_cents / 100).toFixed(2) }}/hr, driving ${{ (l.travel_rate_cents / 100).toFixed(2) }}</option>
                 </select>
               </div>
               <div><label class="label" :for="`hr-${r.id}`">Hourly pay ($) — all working time</label><input :id="`hr-${r.id}`" v-model.number="r.hourly" type="number" min="0" step="0.5" class="input" :readonly="!!r.pay_level_id" /></div>
+              <div><label class="label" :for="`tr-${r.id}`">Driving &amp; waiting pay ($/hr)</label><input :id="`tr-${r.id}`" v-model.number="r.travel" type="number" min="0" step="0.5" class="input" :readonly="!!r.pay_level_id" /></div>
               <div><label class="label" :for="`mr-${r.id}`">Mileage ($/mile, optional extra)</label><input :id="`mr-${r.id}`" v-model.number="r.mileage" type="number" min="0" step="0.01" class="input" /></div>
               <div><label class="label" :for="`md-${r.id}`">Max lessons / day</label><input :id="`md-${r.id}`" v-model.number="r.max_daily_lessons" type="number" min="1" class="input" /></div>
               <div>
@@ -177,14 +178,14 @@ const auth = useAuthStore()
 
 interface Row {
   id: string; name: string; email: string; originalEmail: string; phone: string; worker_type: string; pay_level_id: string; zelle_contact: string; tax_override: string; bio: string; public_title: string; specialties_text: string
-  hours: Record<number, { start: string; end: string }[]>; max_daily_lessons: number; age_group: AgeGroup; hourly: number; mileage: number
+  hours: Record<number, { start: string; end: string }[]>; max_daily_lessons: number; age_group: AgeGroup; hourly: number; travel: number; mileage: number
   is_active: boolean; show_on_site: boolean; photo_path: string | null
 }
 const rows = ref<Row[]>([])
-const levels = ref<{ id: string; name: string; hourly_rate_cents: number }[]>([])
+const levels = ref<{ id: string; name: string; hourly_rate_cents: number; travel_rate_cents: number }[]>([])
 function pickLevel(r: Row) {
   const l = levels.value.find((x) => x.id === r.pay_level_id)
-  if (l) r.hourly = l.hourly_rate_cents / 100
+  if (l) { r.hourly = l.hourly_rate_cents / 100; r.travel = l.travel_rate_cents / 100 }
 }
 const creds = ref<Record<string, any[]>>({})
 const loading = ref(true)
@@ -227,7 +228,7 @@ async function load() {
     supabase.from('instructor_profiles').select('*, profiles(full_name, email, phone)').order('hire_date'),
     supabase.from('instructor_credentials').select('*').order('expiry_date'),
     supabase.from('instructor_availability').select('instructor_id, weekday, start_time, end_time').order('start_time'),
-    supabase.from('pay_levels').select('id, name, hourly_rate_cents').order('sort_order').order('hourly_rate_cents'),
+    supabase.from('pay_levels').select('id, name, hourly_rate_cents, travel_rate_cents').order('sort_order').order('hourly_rate_cents'),
   ])
   levels.value = lv ?? []
   if (err) { error.value = err.message; loading.value = false; return }
@@ -236,7 +237,7 @@ async function load() {
     worker_type: p.worker_type ?? 'employee', pay_level_id: p.pay_level_id ?? '', zelle_contact: p.zelle_contact ?? '', tax_override: p.income_tax_override_pct == null ? '' : String(p.income_tax_override_pct),
     bio: p.bio ?? '', public_title: p.public_title ?? '', specialties_text: (p.specialties ?? []).join(', '),
     hours: hoursFor(p.id, av ?? []), max_daily_lessons: p.max_daily_lessons, age_group: (p.age_group ?? 'adult') as AgeGroup,
-    hourly: p.hourly_rate_cents / 100, mileage: (p.mileage_rate_cents_per_mile ?? 0) / 100,
+    hourly: p.hourly_rate_cents / 100, travel: (p.travel_rate_cents ?? p.hourly_rate_cents) / 100, mileage: (p.mileage_rate_cents_per_mile ?? 0) / 100,
     is_active: p.is_active, show_on_site: !!p.show_on_site, photo_path: p.photo_path ?? null,
   }))
   const grouped: Record<string, any[]> = {}
@@ -279,6 +280,7 @@ async function save(r: Row) {
     age_group: r.age_group,
     pay_level_id: r.pay_level_id || null,
     hourly_rate_cents: Math.max(0, Math.round((r.hourly || 0) * 100)),
+    travel_rate_cents: Math.max(0, Math.round((r.travel || 0) * 100)) || null,
     mileage_rate_cents_per_mile: Math.max(0, Math.round((r.mileage || 0) * 100)),
     is_active: r.is_active,
     show_on_site: r.show_on_site,

@@ -42,7 +42,7 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
       .gte('scheduled_start', etToIso(from, '00:00'))
       .lt('scheduled_start', etToIso(addDays(to, 1), '00:00'))
       .order('scheduled_start'),
-    supabase.from('instructor_profiles').select('id, hourly_rate_cents, mileage_rate_cents_per_mile, max_daily_lessons, age_group, profiles(full_name)').eq('is_active', true),
+    supabase.from('instructor_profiles').select('id, hourly_rate_cents, travel_rate_cents, mileage_rate_cents_per_mile, max_daily_lessons, age_group, profiles(full_name)').eq('is_active', true),
     supabase.from('zones').select('id, display_name, lat, lng, is_active, drive_time_minutes_to'),
     supabase.from('packages').select('id, price_cents, lesson_count'),
     supabase.from('instructor_availability').select('instructor_id, weekday, start_time, end_time'),
@@ -77,7 +77,7 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
   const breakRule: BreakRule = brRaw && typeof brRaw === 'object' ? { enabled: !!brRaw.enabled, after_minutes: Number(brRaw.after_minutes) || 240, minutes: Number(brRaw.minutes) || 30 } : DEFAULT_BREAK_RULE
   const workers: Worker[] = ((i.data ?? []) as any[]).map((x) => ({
     rules: workRules((x.age_group ?? 'adult') as AgeGroup, breakRule),
-    id: x.id, name: x.profiles?.full_name ?? 'Unnamed', hours: hoursBy.get(x.id) ?? [], approvedMonths: monthsBy.get(x.id) ?? new Set<string>(), dated: datedBy.get(x.id) ?? new Map(), rateCents: x.hourly_rate_cents,
+    id: x.id, name: x.profiles?.full_name ?? 'Unnamed', hours: hoursBy.get(x.id) ?? [], approvedMonths: monthsBy.get(x.id) ?? new Set<string>(), dated: datedBy.get(x.id) ?? new Map(), rateCents: x.hourly_rate_cents, travelRateCents: x.travel_rate_cents ?? x.hourly_rate_cents,
     mileCents: x.mileage_rate_cents_per_mile ?? 0, maxDaily: x.max_daily_lessons ?? 6,
   }))
   const jobs: PlanJob[] = ((b.data ?? []) as any[]).map((x) => {

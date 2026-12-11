@@ -181,20 +181,22 @@
             <p class="text-sm text-gray-600">Pick a level on each instructor and their hourly pay follows it. Changing a level’s rate updates everyone on it from then on; lessons already logged keep the pay they were logged with. Every rate must be at least the minimum wage below.</p>
             <div v-for="l in levels" :key="l.id" class="flex flex-wrap items-end gap-3">
               <div class="flex-1 min-w-[10rem]"><label class="label" :for="`lv-n-${l.id}`">Level name</label><input :id="`lv-n-${l.id}`" v-model="l.name" class="input" /></div>
-              <div><label class="label" :for="`lv-r-${l.id}`">Hourly pay ($)</label><input :id="`lv-r-${l.id}`" v-model.number="l.dollars" type="number" min="0" step="0.25" class="input w-32" /></div>
+              <div><label class="label" :for="`lv-r-${l.id}`">Teaching pay ($/hr)</label><input :id="`lv-r-${l.id}`" v-model.number="l.dollars" type="number" min="0" step="0.25" class="input w-32" /></div>
+              <div><label class="label" :for="`lv-t-${l.id}`">Driving &amp; waiting ($/hr)</label><input :id="`lv-t-${l.id}`" v-model.number="l.travel" type="number" min="0" step="0.25" class="input w-32" /></div>
               <button type="button" class="btn-outline px-4 py-3" @click="saveLevel(l)">Save</button>
               <button type="button" class="btn-ghost px-4 py-3" @click="deleteLevel(l)">Remove</button>
             </div>
             <div class="flex flex-wrap items-end gap-3 pt-2 border-t border-gray-100">
               <div class="flex-1 min-w-[10rem]"><label class="label" for="lv-new-n">New level</label><input id="lv-new-n" v-model="newLevel.name" class="input" placeholder="e.g. 1 year experience" /></div>
-              <div><label class="label" for="lv-new-r">Hourly pay ($)</label><input id="lv-new-r" v-model.number="newLevel.dollars" type="number" min="0" step="0.25" class="input w-32" /></div>
+              <div><label class="label" for="lv-new-r">Teaching pay ($/hr)</label><input id="lv-new-r" v-model.number="newLevel.dollars" type="number" min="0" step="0.25" class="input w-32" /></div>
+              <div><label class="label" for="lv-new-t">Driving &amp; waiting ($/hr)</label><input id="lv-new-t" v-model.number="newLevel.travel" type="number" min="0" step="0.25" class="input w-32" /></div>
               <button type="button" class="btn-primary px-4 py-3" @click="addLevel">Add level</button>
             </div>
           </div>
 
           <div class="card p-6 space-y-4">
             <h2 class="font-semibold text-lg">What counts as paid time</h2>
-            <label class="flex items-center gap-2"><input v-model="settings.pay.pay_gaps" type="checkbox" class="w-4 h-4" /> Pay driving and waiting time between lessons at the hourly rate</label>
+            <label class="flex items-center gap-2"><input v-model="settings.pay.pay_gaps" type="checkbox" class="w-4 h-4" /> Pay driving and waiting time between lessons (at each level’s driving &amp; waiting rate)</label>
             <p class="text-xs text-gray-500">Time between two lessons on the same day counts as work. A gap this long or longer is treated as an unpaid break (the instructor must be fully off duty). Not legal advice; confirm with a payroll advisor.</p>
             <div class="grid sm:grid-cols-3 gap-4">
               <div><label class="label" for="pr-ub">Unpaid break at (minutes)</label><input id="pr-ub" v-model.number="settings.pay.unpaid_break_minutes" type="number" min="0" max="240" class="input" /></div>
@@ -272,24 +274,24 @@ const through = ref(todayET())
 const payingId = ref('')
 const payForm = reactive({ method: 'zelle', reference: '', date: todayET(), notes: '' })
 const settings = reactive<any>({ frequency: 'weekly', anchor_date: '2026-01-05', mileage_taxable: false, contractor: {}, employee: {}, pay: { pay_gaps: true, unpaid_break_minutes: 30, min_wage: 15, overtime_after_hours: 40 } })
-interface Level { id: string; name: string; hourly_rate_cents: number; dollars: number }
+interface Level { id: string; name: string; hourly_rate_cents: number; travel_rate_cents: number; dollars: number; travel: number }
 const levels = ref<Level[]>([])
-const newLevel = reactive({ name: '', dollars: 20 })
-const levelRows = (d: any[]): Level[] => d.map((l) => ({ ...l, dollars: l.hourly_rate_cents / 100 }))
+const newLevel = reactive({ name: '', dollars: 20, travel: 15 })
+const levelRows = (d: any[]): Level[] => d.map((l) => ({ ...l, dollars: l.hourly_rate_cents / 100, travel: l.travel_rate_cents / 100 }))
 async function reloadLevels() {
-  const { data } = await supabase.from('pay_levels').select('id, name, hourly_rate_cents').order('sort_order').order('hourly_rate_cents')
+  const { data } = await supabase.from('pay_levels').select('id, name, hourly_rate_cents, travel_rate_cents').order('sort_order').order('hourly_rate_cents')
   levels.value = levelRows(data ?? [])
 }
 async function saveLevel(l: Level) {
   error.value = ''; notice.value = ''
-  const { error: err } = await supabase.from('pay_levels').update({ name: l.name, hourly_rate_cents: Math.round((l.dollars || 0) * 100) }).eq('id', l.id)
+  const { error: err } = await supabase.from('pay_levels').update({ name: l.name, hourly_rate_cents: Math.round((l.dollars || 0) * 100), travel_rate_cents: Math.round((l.travel || 0) * 100) }).eq('id', l.id)
   if (err) { error.value = err.message; return }
   notice.value = 'Level saved. Instructors on it now use the new rate.'; await reloadLevels()
 }
 async function addLevel() {
   error.value = ''; notice.value = ''
   if (!newLevel.name.trim()) { error.value = 'Name the level.'; return }
-  const { error: err } = await supabase.from('pay_levels').insert({ name: newLevel.name, hourly_rate_cents: Math.round((newLevel.dollars || 0) * 100), sort_order: levels.value.length + 1 })
+  const { error: err } = await supabase.from('pay_levels').insert({ name: newLevel.name, hourly_rate_cents: Math.round((newLevel.dollars || 0) * 100), travel_rate_cents: Math.round((newLevel.travel || 0) * 100), sort_order: levels.value.length + 1 })
   if (err) { error.value = err.message.includes('uq_pay_levels_name') ? 'A level with that name already exists.' : err.message; return }
   newLevel.name = ''; notice.value = 'Level added. Choose it on the Instructors page.'; await reloadLevels()
 }
@@ -314,7 +316,7 @@ function warningsFor(r: Row): string[] {
   const otH = Number(settings.pay.overtime_after_hours) || 40, minWage = Number(settings.pay.min_wage) || 15
   for (const [wk, e] of byWeek) {
     const hrs = e.mins / 60
-    if (hrs > otH) out.push(`Week of ${addDays(wk, 1)}: ${hrs.toFixed(1)} hours. Hours over ${otH} are overtime at 1.5× — adjust pay by hand.`)
+    if (hrs > otH) out.push(`Week of ${addDays(wk, 1)}: ${hrs.toFixed(1)} hours. Hours over ${otH} are overtime at 1.5× your weighted-average rate (teaching and driving rates blended) — adjust pay by hand.`)
     if (hrs > 0 && e.cents / 100 / hrs < minWage - 0.005) out.push(`Week of ${addDays(wk, 1)}: pay works out to $${(e.cents / 100 / hrs).toFixed(2)}/hr, under the $${minWage.toFixed(2)} minimum wage.`)
   }
   return out

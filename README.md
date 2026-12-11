@@ -133,3 +133,7 @@ The Routes page uses real driving times from Google when the Supabase secret `GO
 - Pay is fixed when a lesson is logged, so changing a rate never rewrites past pay.
 - Payroll flags weeks over the overtime threshold (default 40 hours) and weeks averaging under minimum wage. Overtime is flagged, not calculated; adjust by hand.
 - The planner counts paid driving/waiting as wage cost. Not legal advice; confirm with a payroll advisor.
+
+### Driving and waiting rate (migration 20)
+
+Each pay level has its own "Driving & waiting" hourly rate (default = minimum wage, $15) next to its teaching rate, so both rise as people move up levels. Pay = teaching rate × lesson minutes + driving rate × paid gap minutes. Rates can't go below the minimum wage setting. A lower rate for non-teaching time generally needs to be agreed in writing in advance, and overtime then uses the blended (weighted average) rate; confirm with a payroll advisor.
