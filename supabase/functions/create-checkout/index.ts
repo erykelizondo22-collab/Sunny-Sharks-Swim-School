@@ -24,7 +24,7 @@ Deno.serve(async (req) => {
 
     const { data: pkg, error: pkgError } = await supabase
       .from('packages')
-      .select('id, name, lesson_count, stripe_price_id')
+      .select('id, name, lesson_count, price_cents, stripe_price_id')
       .eq('id', packageId)
       .eq('is_active', true)
       .maybeSingle();
@@ -58,6 +58,14 @@ Deno.serve(async (req) => {
       .eq('id', auth.userId)
       .maybeSingle();
 
+    // Convenience fee: grossed up so the fee itself is also covered. Defaults to Stripe's 2.9% + 30c;
+    // set CONVENIENCE_FEE_PCT=0 and CONVENIENCE_FEE_FIXED_CENTS=0 (Supabase secrets) to turn it off.
+    const feePct = Number(Deno.env.get('CONVENIENCE_FEE_PCT') ?? '2.9') / 100;
+    const feeFixed = Number(Deno.env.get('CONVENIENCE_FEE_FIXED_CENTS') ?? '30');
+    const feeCents = (feePct > 0 || feeFixed > 0) && feePct < 0.2
+      ? Math.max(0, Math.ceil((pkg.price_cents + feeFixed) / (1 - feePct)) - pkg.price_cents)
+      : 0;
+
     const sessionRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
       headers: {
@@ -70,6 +78,12 @@ Deno.serve(async (req) => {
         'client_reference_id': auth.userId,
         'line_items[0][price]': pkg.stripe_price_id,
         'line_items[0][quantity]': '1',
+        ...(feeCents > 0 ? {
+          'line_items[1][price_data][currency]': 'usd',
+          'line_items[1][price_data][unit_amount]': String(feeCents),
+          'line_items[1][price_data][product_data][name]': 'Convenience fee (card processing)',
+          'line_items[1][quantity]': '1',
+        } : {}),
         'success_url': successUrl,
         'cancel_url': cancelUrl,
         'metadata[client_id]': auth.userId,
