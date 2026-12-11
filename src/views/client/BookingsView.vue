@@ -20,7 +20,9 @@
           <li v-for="b in upcoming" :key="b.id" class="card p-5">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p class="font-semibold">{{ fmtDateTime(b.scheduled_start) }}</p>
+                <p v-if="b.time_pending" class="font-semibold">{{ fmtDate(b.window_start) }} · {{ fmtTime(b.window_start) }} – {{ fmtTime(b.window_end) }}</p>
+                <p v-if="b.time_pending" class="text-sm text-primary">Exact start time coming soon: it will be somewhere in this window.</p>
+                <p v-else class="font-semibold">{{ fmtDateTime(b.scheduled_start) }}</p>
                 <p class="text-sm text-gray-600">{{ b.swimmer?.nickname }} · {{ b.address?.label }}, {{ b.address?.city }}</p>
                 <p class="text-sm text-gray-600">{{ b.instructor_id ? `with ${instructors[b.instructor_id] ?? 'your instructor'}` : 'Instructor to be assigned' }}</p>
               </div>
@@ -36,8 +38,8 @@
             <form v-if="resched.id === b.id" class="mt-4 border-t border-gray-100 pt-4 flex flex-wrap items-end gap-3" @submit.prevent="doReschedule(b)">
               <div><label class="label" :for="`rd-${b.id}`">New date</label><input :id="`rd-${b.id}`" v-model="resched.date" type="date" class="input" :min="minDate" required /></div>
               <div>
-                <label class="label" :for="`rt-${b.id}`">New time</label>
-                <select :id="`rt-${b.id}`" v-model="resched.time" class="input"><option v-for="t in SLOTS" :key="t" :value="t">{{ display(t) }}</option></select>
+                <label class="label" :for="`rt-${b.id}`">{{ b.time_pending ? 'I’m free between' : 'New time' }}</label>
+                <select :id="`rt-${b.id}`" v-model="resched.time" class="input"><option v-for="t in SLOTS" :key="t" :value="t">{{ display(t) }}<template v-if="b.time_pending"> – {{ display(plus(t, 120)) }}</template></option></select>
               </div>
               <button class="btn-primary px-5 py-3" :disabled="busy === b.id">{{ busy === b.id ? 'Saving…' : 'Confirm' }}</button>
               <button type="button" class="btn-ghost px-4 py-3" @click="resched.id = ''">Never mind</button>
@@ -66,10 +68,11 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { supabase } from '@/utils/supabase'
 import { useClientStore } from '@/stores/client'
 import { useSiteConfigStore } from '@/stores/siteConfig'
-import { addDays, dateET, etToIso, fmtDateTime, label, statusBadge, todayET } from '@/utils/format'
+import { addDays, dateET, etToIso, fmtDate, fmtDateTime, fmtTime, label, statusBadge, todayET } from '@/utils/format'
 
 const SLOTS: string[] = []
 for (let m = 8 * 60; m <= 18 * 60; m += 30) SLOTS.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`)
+const plus = (t: string, mins: number) => { const [h, m] = t.split(':').map(Number); const x = h * 60 + m + mins; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}` }
 const display = (t: string) => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` }
 
 const store = useClientStore()
@@ -91,7 +94,7 @@ const canChange = (b: any) => new Date(b.scheduled_start).getTime() - Date.now()
 
 async function load() {
   const [b, i] = await Promise.all([
-    supabase.from('bookings').select('id, status, scheduled_start, scheduled_end, instructor_id, swimmer:swimmers(nickname), address:client_addresses(label, city)').order('scheduled_start'),
+    supabase.from('bookings').select('id, status, scheduled_start, scheduled_end, window_start, window_end, time_pending, instructor_id, swimmer:swimmers(nickname), address:client_addresses(label, city)').order('scheduled_start'),
     supabase.from('my_instructors').select('id, full_name'),
   ])
   if (b.error) error.value = b.error.message
@@ -111,6 +114,13 @@ async function doReschedule(b: any) {
   try {
     const start = etToIso(resched.date, resched.time)
     const len = new Date(b.scheduled_end).getTime() - new Date(b.scheduled_start).getTime()
+    if (b.time_pending) {
+      // Still waiting for an exact time: just move the window
+      const { error: err } = await supabase.from('bookings').update({ window_start: start, window_end: new Date(new Date(start).getTime() + 120 * 60000).toISOString() }).eq('id', b.id)
+      if (err) throw err
+      notice.value = 'Your window was updated.'; resched.id = ''
+      await load(); return
+    }
     await store.reschedule(b.id, start, new Date(new Date(start).getTime() + len).toISOString())
     notice.value = 'Lesson rescheduled.'
     resched.id = ''

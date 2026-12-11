@@ -20,6 +20,8 @@ export interface PlanData {
   jobs: PlanJob[]
   /** Buffer added to each drive between lessons (owner setting) */
   bufferMinutes: number
+  /** Lessons placed by the planner start on multiples of this many minutes (5 or 10) */
+  startGridMinutes: number
 }
 
 /** '09:30:00' -> 570 */
@@ -32,7 +34,7 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
   const [b, i, z, p, av, am, ad, st] = await Promise.all([
 
     supabase.from('bookings')
-      .select('id, status, zone_id, instructor_id, address_id, package_id, credit_id, credit:client_credits(instructor_id), scheduled_start, scheduled_end, swimmer:swimmers(nickname), client:profiles!bookings_client_id_fkey(full_name), address:client_addresses(address_line1, city, zip_code, lat, lng)')
+      .select('id, status, zone_id, instructor_id, address_id, package_id, credit_id, credit:client_credits(instructor_id), scheduled_start, scheduled_end, window_start, window_end, time_pending, swimmer:swimmers(nickname), client:profiles!bookings_client_id_fkey(full_name), address:client_addresses(address_line1, city, zip_code, lat, lng)')
       .in('status', statuses)
       .gte('scheduled_start', etToIso(from, '00:00'))
       .lt('scheduled_start', etToIso(addDays(to, 1), '00:00'))
@@ -43,7 +45,7 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
     supabase.from('instructor_availability').select('instructor_id, weekday, start_time, end_time'),
     supabase.from('instructor_availability_months').select('instructor_id, month').eq('status', 'approved'),
     supabase.from('instructor_availability_dates').select('instructor_id, work_date, start_time, end_time').gte('work_date', from).lte('work_date', to),
-    supabase.from('app_settings').select('value').eq('key', 'buffer_minutes').maybeSingle(),
+    supabase.from('app_settings').select('key, value').in('key', ['buffer_minutes', 'start_grid_minutes']),
   ])
   const err = b.error ?? i.error ?? z.error ?? p.error ?? av.error ?? am.error ?? ad.error
   if (err) throw err
@@ -77,6 +79,8 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
     return {
       id: x.id, start: new Date(x.scheduled_start).getTime(), end: new Date(x.scheduled_end).getTime(), date: dateET(x.scheduled_start),
       zoneId: x.zone_id, addressId: x.address_id, lat: a.lat, lng: a.lng, revenueCents: perLesson[x.package_id] ?? 0,
+      windowStart: x.time_pending && x.window_start ? new Date(x.window_start).getTime() : undefined,
+      windowEnd: x.time_pending && x.window_end ? new Date(x.window_end).getTime() : undefined,
       creditId: x.credit_id ?? null, stickyWorkerId: x.credit?.instructor_id ?? null,
       status: x.status, instructorId: x.instructor_id, swimmer: x.swimmer?.nickname ?? 'Swimmer', client: x.client?.full_name ?? 'Client',
       addressText: `${a.address_line1 ?? ''}, ${a.city ?? ''}`.replace(/^, /, ''),
@@ -87,9 +91,11 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
   const firstByCredit = new Map<string, string>()
   for (const j of [...jobs].sort((a, b) => a.start - b.start)) if (j.creditId && j.instructorId && !firstByCredit.has(j.creditId)) firstByCredit.set(j.creditId, j.instructorId)
   for (const j of jobs) if (!j.stickyWorkerId && j.creditId) j.stickyWorkerId = firstByCredit.get(j.creditId) ?? null
-  const bufferRaw = Number((st.data as any)?.value)
+  const setting = (key: string) => Number(((st.data ?? []) as any[]).find((r) => r.key === key)?.value)
+  const bufferRaw = setting('buffer_minutes'), gridRaw = setting('start_grid_minutes')
   const bufferMinutes = Number.isFinite(bufferRaw) ? bufferRaw : DEFAULT_ROUTING.changeoverMinutes
-  return { zones, zoneNames, zoneActive, workers, jobs, bufferMinutes }
+  const startGridMinutes = gridRaw === 10 ? 10 : 5
+  return { zones, zoneNames, zoneActive, workers, jobs, bufferMinutes, startGridMinutes }
 }
 
 export interface PlanSummary {

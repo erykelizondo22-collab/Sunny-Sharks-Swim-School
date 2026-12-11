@@ -20,11 +20,13 @@ export interface RoutingConfig {
   roadFactor: number
   /** Extra minutes needed to park, walk in and set up between lessons */
   changeoverMinutes: number
+  /** Lessons placed by the planner start on multiples of this many minutes (5 or 10) */
+  startGridMinutes?: number
   /** Real driving legs (e.g. from Google Maps), keyed `${fromAddressId}>${toAddressId}`; used before any estimate */
   legs?: Map<string, Leg>
 }
 
-export const DEFAULT_ROUTING: RoutingConfig = { intraZoneMinutes: 8, avgMph: 30, roadFactor: 1.3, changeoverMinutes: 5 }
+export const DEFAULT_ROUTING: RoutingConfig = { intraZoneMinutes: 8, avgMph: 30, roadFactor: 1.3, changeoverMinutes: 5, startGridMinutes: 5 }
 
 export interface ZoneGeo {
   id: string
@@ -47,6 +49,9 @@ export interface Job {
   /** The package (credit) this lesson belongs to, and the instructor that package is already with */
   creditId?: string | null
   stickyWorkerId?: string | null
+  /** The client gave a window instead of a time: the lesson (start..end is its length) may start anywhere in it */
+  windowStart?: number
+  windowEnd?: number
 }
 
 /** One block of an instructor's weekly hours. day: 0 = Sunday ... 6 = Saturday; times are minutes after midnight, Eastern. */
@@ -205,6 +210,57 @@ export function canAdd(existing: Job[], job: Job, w: Worker, zones: Map<string, 
   return { ok: true }
 }
 
+const MIN = 60000
+export const snapUp = (ms: number, grid: number) => Math.ceil(ms / (grid * MIN)) * grid * MIN
+export const snapDown = (ms: number, grid: number) => Math.floor(ms / (grid * MIN)) * grid * MIN
+export const isFlexible = (j: Job) => j.windowStart != null && j.windowEnd != null
+
+/**
+ * Every start time the lesson could take for this instructor. A lesson with a fixed time has one option (itself).
+ * A lesson with a client window can start on any grid mark (5 or 10 minutes) inside the window; the interesting ones are the
+ * window edges and the first mark after / last mark before each neighbouring lesson, rounded to the grid
+ * (no rounding is needed back to back at the same address, where there is no gap).
+ */
+export function feasiblePlacements(existing: Job[], job: Job, w: Worker, zones: Map<string, ZoneGeo>, cfg: RoutingConfig): Job[] {
+  if (!isFlexible(job)) return canAdd(existing, job, w, zones, cfg).ok ? [job] : []
+  const dur = job.end - job.start
+  const g = Math.max(1, cfg.startGridMinutes ?? 5)
+  const lo = snapUp(job.windowStart!, g), hi = snapDown(job.windowEnd! - dur, g)
+  if (hi < lo) return []
+  const starts = new Set<number>([lo, hi])
+  for (const e of existing) {
+    const after = requiredGap(leg(e, job, zones, cfg), cfg)
+    starts.add(after === 0 ? e.end : snapUp(e.end + after * MIN, g))
+    const before = requiredGap(leg(job, e, zones, cfg), cfg)
+    starts.add(before === 0 ? e.start - dur : snapDown(e.start - dur - before * MIN, g))
+  }
+  const out: Job[] = []
+  for (const st of [...starts].sort((a, b) => a - b)) {
+    if (st < lo || st > hi) continue
+    const placed = { ...job, start: st, end: st + dur }
+    if (canAdd(existing, placed, w, zones, cfg).ok) out.push(placed)
+  }
+  return out
+}
+
+/** The best of those: the one that sits tightest against a neighbouring lesson (least dead time), then the earliest. */
+export function bestPlacement(existing: Job[], job: Job, w: Worker, zones: Map<string, ZoneGeo>, cfg: RoutingConfig): Job | null {
+  const opts = feasiblePlacements(existing, job, w, zones, cfg)
+  if (!opts.length) return null
+  if (opts.length === 1 || !existing.length) return opts[0]
+  const slack = (p: Job) => Math.min(...existing.map((e) => (p.start >= e.end ? p.start - e.end : e.start >= p.end ? e.start - p.end : 0)))
+  return [...opts].sort((a, b) => slack(a) - slack(b) || a.start - b.start)[0]
+}
+
+/** Why this instructor can't teach the lesson at all (used when explaining what couldn't be placed). */
+export function whyNoPlacement(existing: Job[], job: Job, w: Worker, zones: Map<string, ZoneGeo>, cfg: RoutingConfig): string | null {
+  if (feasiblePlacements(existing, job, w, zones, cfg).length) return null
+  if (!isFlexible(job)) return canAdd(existing, job, w, zones, cfg).reason ?? 'is not available'
+  const g = Math.max(1, cfg.startGridMinutes ?? 5)
+  const probe = { ...job, start: snapUp(job.windowStart!, g), end: snapUp(job.windowStart!, g) + (job.end - job.start) }
+  return canAdd(existing, probe, w, zones, cfg).reason ?? 'has no room inside the client’s window'
+}
+
 /**
  * Cost of one instructor-day, in cents.
  *   priority 1   -> only money you pay out matters (wages + mileage)
@@ -229,6 +285,8 @@ export interface OptimizeInput {
   /** Keep each package with one instructor: off, prefer (costs `continuityPenaltyCents` to switch), or strict (never switch) */
   continuity?: 'off' | 'prefer' | 'strict'
   continuityPenaltyCents?: number
+  /** Cost of sending an instructor into a zone that is new to them (that day, or across the range); 0 turns it off */
+  areaPenaltyCents?: number
 }
 
 export interface OptimizeResult {
@@ -236,6 +294,8 @@ export interface OptimizeResult {
   unassigned: { job: Job; reasons: string[] }[]
   /** Lessons placed with someone other than their package's instructor */
   switched: string[]
+  /** Exact times chosen for lessons the client gave a window for */
+  times: Record<string, { start: number; end: number }>
 }
 
 const keyOf = (wid: string, date: string) => `${wid}|${date}`
@@ -245,14 +305,16 @@ export function optimizeAssignments(input: OptimizeInput): OptimizeResult {
   const priority = Math.min(1, Math.max(0, input.priority ?? 0.5))
   const mode = input.continuity ?? 'prefer'
   const penalty = input.continuityPenaltyCents ?? 5000
+  const areaPenalty = input.areaPenaltyCents ?? 1500
   const { workers, zones } = input
   const byId = new Map(workers.map((w) => [w.id, w]))
 
-  // Day buckets: workerId|date -> jobs (fixed ones first)
+  // Day buckets: workerId|date -> jobs (fixed ones first). Lessons placed by the planner are stored with their chosen time.
   const day = new Map<string, Job[]>()
   for (const [wid, list] of Object.entries(input.fixed)) for (const j of list) (day.get(keyOf(wid, j.date)) ?? day.set(keyOf(wid, j.date), []).get(keyOf(wid, j.date))!).push(j)
   const get = (wid: string, date: string) => day.get(keyOf(wid, date)) ?? []
   const assign = new Map<string, string>()
+  const times = new Map<string, { start: number; end: number }>()
 
   // Package continuity: who each package is with (from the database, from lessons that stay put, or from the first lesson placed here)
   const creditWorker = new Map<string, string>()
@@ -263,39 +325,63 @@ export function optimizeAssignments(input: OptimizeInput): OptimizeResult {
     return s && byId.has(s) ? s : null
   }
 
-  const able = (job: Job) => workers.filter((w) => canAdd(get(w.id, job.date), job, w, zones, cfg).ok)
-  const candidates = (job: Job) => {
-    const list = able(job)
+  // Where (and when) this instructor would teach the lesson; null = they can't
+  const place = (job: Job, w: Worker): Job | null => bestPlacement(get(w.id, job.date).filter((j) => j.id !== job.id), job, w, zones, cfg)
+  const candidates = (job: Job): { w: Worker; placed: Job }[] => {
     const s = stickyOf(job)
-    return mode === 'strict' && s ? list.filter((w) => w.id === s) : list
+    const out: { w: Worker; placed: Job }[] = []
+    for (const w of workers) {
+      if (mode === 'strict' && s && w.id !== s) continue
+      const placed = place(job, w)
+      if (placed) out.push({ w, placed })
+    }
+    return out
   }
   const switchCost = (job: Job, wid: string) => { const s = stickyOf(job); return s && s !== wid ? penalty : 0 }
-  const marginal = (job: Job, w: Worker) => {
-    const cur = get(w.id, job.date)
-    return dayCost([...cur, job], w, zones, cfg, priority) - dayCost(cur, w, zones, cfg, priority) + switchCost(job, w.id)
+
+  // Keep each instructor in one area: a zone that is new to them that day (or across the range) costs extra,
+  // less so when it is close to a zone they already work in.
+  const NEAR = 20
+  const areaCost = (zoneId: string, wid: string, date: string, excludeId: string): number => {
+    if (!areaPenalty) return 0
+    const near = (zs: Set<string>) => Math.min(...[...zs].map((z) => zoneMinutes(zoneId, z, zones, cfg)))
+    const scale = (m: number) => Math.min(1, Math.max(0.25, m / NEAR))
+    let cost = 0
+    const today = new Set(get(wid, date).filter((j) => j.id !== excludeId).map((j) => j.zoneId))
+    if (today.size && !today.has(zoneId)) cost += areaPenalty * scale(near(today))
+    const all = new Set<string>()
+    for (const [k, list] of day) if (k.startsWith(`${wid}|`)) for (const j of list) if (j.id !== excludeId) all.add(j.zoneId)
+    if (all.size && !all.has(zoneId)) cost += (areaPenalty / 2) * scale(near(all))
+    return cost
   }
-  const put = (job: Job, wid: string) => {
+  const marginal = (job: Job, w: Worker, placed: Job) => {
+    const cur = get(w.id, job.date).filter((j) => j.id !== job.id)
+    return dayCost([...cur, placed], w, zones, cfg, priority) - dayCost(cur, w, zones, cfg, priority) + switchCost(job, w.id) + areaCost(job.zoneId, w.id, job.date, job.id)
+  }
+  const put = (job: Job, placed: Job, wid: string) => {
     const k = keyOf(wid, job.date)
-    day.set(k, [...get(wid, job.date), job]); assign.set(job.id, wid)
+    day.set(k, [...get(wid, job.date), placed]); assign.set(job.id, wid)
+    if (isFlexible(job)) times.set(job.id, { start: placed.start, end: placed.end })
     if (job.creditId && !creditWorker.has(job.creditId)) creditWorker.set(job.creditId, wid)
   }
   const take = (job: Job) => {
     const wid = assign.get(job.id)!
-    day.set(keyOf(wid, job.date), get(wid, job.date).filter((j) => j.id !== job.id)); assign.delete(job.id)
+    day.set(keyOf(wid, job.date), get(wid, job.date).filter((j) => j.id !== job.id)); assign.delete(job.id); times.delete(job.id)
   }
 
-  // 1. Most constrained lessons first (fewest instructors can take them), then by time
-  const order = [...input.jobs].sort((a, b) => candidates(a).length - candidates(b).length || a.start - b.start)
+  // 1. Most constrained lessons first (fewest instructors can take them), then by time. Lessons with a fixed time come
+  //    before flexible ones of the same difficulty, because flexible ones can bend around them.
+  const order = [...input.jobs].sort((a, b) => candidates(a).length - candidates(b).length || Number(isFlexible(a)) - Number(isFlexible(b)) || a.start - b.start)
   const unassigned: OptimizeResult['unassigned'] = []
   for (const job of order) {
     const options = candidates(job)
     if (!options.length) continue
-    let best = options[0], bestCost = marginal(job, best)
-    for (const w of options.slice(1)) {
-      const c = marginal(job, w)
-      if (c < bestCost - 1e-9) { best = w; bestCost = c }
+    let best = options[0], bestCost = marginal(job, best.w, best.placed)
+    for (const o of options.slice(1)) {
+      const c = marginal(job, o.w, o.placed)
+      if (c < bestCost - 1e-9) { best = o; bestCost = c }
     }
-    put(job, best.id)
+    put(job, best.placed, best.w.id)
   }
 
   // 2. Improvement passes: try moving each placed lesson to a cheaper instructor / better position
@@ -307,16 +393,17 @@ export function optimizeAssignments(input: OptimizeInput): OptimizeResult {
       const w0 = byId.get(cur)!
       const without = get(cur, job.date).filter((j) => j.id !== job.id)
       const currentCost = dayCost(get(cur, job.date), w0, zones, cfg, priority)
-      const savedIfRemoved = currentCost - dayCost(without, w0, zones, cfg, priority) + switchCost(job, cur)
-      let bestW = w0, bestDelta = 0
+      const savedIfRemoved = currentCost - dayCost(without, w0, zones, cfg, priority) + switchCost(job, cur) + areaCost(job.zoneId, cur, job.date, job.id)
+      let bestW: Worker | null = null, bestP: Job | null = null, bestDelta = 0
       for (const w of workers) {
         if (w.id === cur) continue
         if (mode === 'strict' && stickyOf(job) && w.id !== stickyOf(job)) continue
-        if (!canAdd(get(w.id, job.date), job, w, zones, cfg).ok) continue
-        const delta = marginal(job, w) - savedIfRemoved
-        if (delta < bestDelta - 1) { bestDelta = delta; bestW = w }   // must save at least 1 cent
+        const placed = place(job, w)
+        if (!placed) continue
+        const delta = marginal(job, w, placed) - savedIfRemoved
+        if (delta < bestDelta - 1) { bestDelta = delta; bestW = w; bestP = placed }   // must save at least 1 cent
       }
-      if (bestW.id !== cur) { take(job); put(job, bestW.id); improved = true }
+      if (bestW && bestP) { take(job); put(job, bestP, bestW.id); improved = true }
     }
     if (!improved) break
   }
@@ -329,13 +416,13 @@ export function optimizeAssignments(input: OptimizeInput): OptimizeResult {
     const st = stickyOf(job)
     if (mode === 'strict' && st) reasons.add(`this package is kept with ${byId.get(st)?.name ?? 'its instructor'}, who can’t take it`)
     for (const w of workers) {
-      const r = canAdd(get(w.id, job.date), job, w, zones, cfg)
-      if (!r.ok && r.reason) reasons.add(`${w.name} ${r.reason}`)
+      const r = whyNoPlacement(get(w.id, job.date), job, w, zones, cfg)
+      if (r) reasons.add(`${w.name} ${r}`)
     }
     unassigned.push({ job, reasons: [...reasons] })
   }
   const switched = [...assign].filter(([id, wid]) => { const j = input.jobs.find((x) => x.id === id); const s = j ? stickyOf(j) : null; return !!s && s !== wid }).map(([id]) => id)
-  return { assignments: Object.fromEntries(assign), unassigned, switched }
+  return { assignments: Object.fromEntries(assign), unassigned, switched, times: Object.fromEntries(times) }
 }
 
 // -----------------------------------------------------------------------------
@@ -426,10 +513,18 @@ export function mapsRouteUrl(addresses: string[]): string | null {
 export function minInstructorsForDay(jobs: Job[], zones: Map<string, ZoneGeo>, cfg: RoutingConfig, maxDaily: number): Job[][] {
   const lanes: Job[][] = []
   const probe: Worker = { id: 'virtual', name: 'virtual', rateCents: 0, mileCents: 0, maxDaily }
-  for (const job of [...jobs].sort((a, b) => a.start - b.start || a.end - b.end)) {
-    const lane = lanes.find((l) => canAdd(l, job, probe, zones, cfg).ok)
-    if (lane) lane.push(job)
-    else lanes.push([job])
+  // Lessons with a set time first; lessons that have a client window then bend around them
+  const sorted = [...jobs].sort((a, b) => Number(isFlexible(a)) - Number(isFlexible(b)) || a.start - b.start || a.end - b.end)
+  for (const job of sorted) {
+    let done = false
+    for (const lane of lanes) {
+      const placed = bestPlacement(lane, job, probe, zones, cfg)
+      if (placed) { lane.push(placed); done = true; break }
+    }
+    if (!done) {
+      const placed = bestPlacement([], job, probe, zones, cfg)
+      lanes.push([placed ?? job])
+    }
   }
   return lanes
 }

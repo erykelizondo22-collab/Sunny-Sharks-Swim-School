@@ -60,6 +60,15 @@
             </select>
             <p class="text-xs text-gray-500 mt-1">A package remembers the instructor who gave its first lesson. “Strongly prefer” treats a switch as costing about $50, so it only happens when that instructor truly can’t do the lesson.</p>
           </div>
+          <div class="lg:col-span-3">
+            <label class="label" for="s-area">Keep each instructor in the same area</label>
+            <select id="s-area" v-model.number="areaPenalty" class="input max-w-md">
+              <option :value="4000">Strongly (only cross zones when it really saves money)</option>
+              <option :value="1500">Some (default)</option>
+              <option :value="0">Don’t consider it</option>
+            </select>
+            <p class="text-xs text-gray-500 mt-1">Sending an instructor to a zone they aren’t already working in costs extra (about $15 for “some”, less if the zone is next door). Lessons go to whoever is already nearby, and each instructor settles into a few neighbouring zones.</p>
+          </div>
           <div><label class="label" for="s-mph">Average driving speed (mph)</label><input id="s-mph" v-model.number="cfg.avgMph" type="number" min="10" max="70" class="input" /></div>
           <div><label class="label" for="s-intra">Drive within a zone (minutes)</label><input id="s-intra" v-model.number="cfg.intraZoneMinutes" type="number" min="1" max="60" class="input" /></div>
         </div>
@@ -95,7 +104,8 @@
               <li v-for="p in proposals" :key="p.job.id" class="py-3 flex flex-wrap items-center gap-3">
                 <input :id="`pp-${p.job.id}`" v-model="picked[p.job.id]" type="checkbox" class="w-4 h-4" />
                 <label :for="`pp-${p.job.id}`" class="flex-1 min-w-[16rem] cursor-pointer">
-                  <span class="font-medium">{{ fmtDateTime(iso(p.job.start)) }} · {{ p.job.swimmer }}</span>
+                  <span class="font-medium">{{ fmtDateTime(iso(p.start)) }}<template v-if="isOpen(p.job)"> – {{ fmtTime(iso(p.end)) }}</template> · {{ p.job.swimmer }}</span>
+                  <span v-if="isOpen(p.job)" class="block text-xs text-primary">Client is free {{ fmtTime(iso(p.job.windowStart!)) }} – {{ fmtTime(iso(p.job.windowEnd!)) }}; exact time picked to fit the route</span>
                   <span class="block text-sm text-gray-600">{{ zoneLabel(data, p.job.zoneId) }} · {{ p.job.addressText }}</span>
                 </label>
                 <span class="text-sm">
@@ -109,7 +119,7 @@
           <div v-if="leftOver.length" class="mt-4 pt-4 border-t border-gray-100">
             <h3 class="font-medium text-yellow-800 mb-2">Couldn’t place {{ leftOver.length }} lesson{{ leftOver.length === 1 ? '' : 's' }}</h3>
             <ul class="text-sm space-y-1">
-              <li v-for="u in leftOver" :key="u.job.id"><strong>{{ fmtDateTime(iso(u.job.start)) }} · {{ u.job.swimmer }} ({{ zoneLabel(data, u.job.zoneId) }})</strong> — {{ u.reasons.join('; ') || 'no instructor is available' }}</li>
+              <li v-for="u in leftOver" :key="u.job.id"><strong>{{ when(u.job) }} · {{ u.job.swimmer }} ({{ zoneLabel(data, u.job.zoneId) }})</strong> — {{ u.reasons.join('; ') || 'no instructor is available' }}</li>
             </ul>
           </div>
         </div>
@@ -120,7 +130,7 @@
         <ul class="space-y-3 mb-10">
           <li v-for="j in unassigned" :key="j.id" class="card p-5 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <p class="font-medium">{{ fmtDateTime(iso(j.start)) }} – {{ fmtTime(iso(j.end)) }}</p>
+              <p class="font-medium">{{ when(j) }}</p>
               <p class="text-sm text-gray-600">{{ j.swimmer }} · {{ j.client }} · {{ j.addressText }} ({{ zoneLabel(data, j.zoneId) }})</p>
               <p v-if="j.stickyWorkerId" class="text-xs text-primary mt-0.5">Package instructor: {{ nameOf(j.stickyWorkerId) }}</p>
             </div>
@@ -217,7 +227,7 @@ import { supabase } from '@/utils/supabase'
 import DayRoute from '@/components/DayRoute.vue'
 import { loadGoogleLegs } from '@/utils/googleLegs'
 import { buildDayPlans, loadPlanData, summarizePlan, zoneLabel, type PlanData, type PlanJob } from '@/utils/planData'
-import { DEFAULT_ROUTING, canAdd, dayCost, findOpenSlots, optimizeAssignments, type Job } from '@/utils/routing'
+import { DEFAULT_ROUTING, bestPlacement, dayCost, findOpenSlots, optimizeAssignments, whyNoPlacement, type Job } from '@/utils/routing'
 import { addDays, etToIso, fmtDateTime, fmtTime, label, money, statusBadge, todayET } from '@/utils/format'
 
 const TABS = [{ id: 'assign', label: 'Assign lessons' }, { id: 'days', label: 'Day routes' }, { id: 'slots', label: 'Open slots to fill' }] as const
@@ -232,15 +242,16 @@ const notice = ref('')
 const tab = ref<(typeof TABS)[number]['id']>('assign')
 const priority = ref(50)
 const cfg = reactive({ ...DEFAULT_ROUTING })
-function onBuffer(n: number) { cfg.changeoverMinutes = n; suggested.value = false; proposals.value = []; notice.value = `Buffer set to ${n} minute${n === 1 ? '' : 's'}. Run “Suggest the best assignments” again to use it.` }
+function onBuffer(n: number, grid?: number) { cfg.changeoverMinutes = n; if (grid) cfg.startGridMinutes = grid; suggested.value = false; proposals.value = []; notice.value = `Settings saved. Run “Suggest the best assignments” again to use it.` }
 const useGoogle = ref(true)
 const mapsStatus = ref('')
 const mapsOk = ref(false)
 const rebalance = ref(false)
 const continuity = ref<'off' | 'prefer' | 'strict'>('prefer')
+const areaPenalty = ref(1500)
 const switchedIds = ref<Set<string>>(new Set())
 const suggested = ref(false)
-const proposals = ref<{ job: PlanJob; workerId: string }[]>([])
+const proposals = ref<{ job: PlanJob; workerId: string; start: number; end: number }[]>([])
 const leftOver = ref<{ job: PlanJob; reasons: string[] }[]>([])
 const picked = reactive<Record<string, boolean>>({})
 const choice = reactive<Record<string, string>>({})
@@ -268,20 +279,25 @@ const assignedByWorker = computed(() => {
   return [...m.entries()].map(([id, items]) => ({ id, name: nameOf(id), items }))
 })
 
-const summarize = (assignOf: (j: PlanJob) => string | null) => summarizePlan(data.value!.jobs, data.value!.workers, data.value!.zones, assignOf, cfg)
+/** Lessons with the exact times the selected suggestions would give them */
+const proposedJobs = computed(() => {
+  const t = new Map(proposals.value.filter((p) => picked[p.job.id]).map((p) => [p.job.id, p]))
+  return (data.value?.jobs ?? []).map((j) => { const p = t.get(j.id); return p ? { ...j, start: p.start, end: p.end } : j })
+})
+const summarize = (assignOf: (j: PlanJob) => string | null, jobs: PlanJob[] = data.value!.jobs) => summarizePlan(jobs, data.value!.workers, data.value!.zones, assignOf, cfg)
 const current = computed(() => summarize((j) => j.instructorId))
 const proposedMap = computed(() => {
   const m: Record<string, string> = {}
   for (const p of proposals.value) if (picked[p.job.id]) m[p.job.id] = p.workerId
   return m
 })
-const afterSel = computed(() => summarize((j) => proposedMap.value[j.id] ?? j.instructorId))
+const afterSel = computed(() => summarize((j) => proposedMap.value[j.id] ?? j.instructorId, proposedJobs.value))
 const selectedCount = computed(() => Object.keys(proposedMap.value).length)
 
 const planDates = computed(() => [...new Set((data.value?.jobs ?? []).map((j) => j.date))].sort())
 const shownPlans = computed(() => {
   if (!data.value) return []
-  const plans = buildDayPlans(data.value.jobs, data.value.workers, data.value.zones, (j) => (viewProposed.value ? proposedMap.value[j.id] ?? j.instructorId : j.instructorId), cfg)
+  const plans = buildDayPlans(viewProposed.value ? proposedJobs.value : data.value.jobs, data.value.workers, data.value.zones, (j) => (viewProposed.value ? proposedMap.value[j.id] ?? j.instructorId : j.instructorId), cfg)
   return dayFilter.value ? plans.filter((p) => p.date === dayFilter.value) : plans
 })
 const perInstructor = computed(() => {
@@ -307,8 +323,9 @@ function options(j: PlanJob) {
   const res: { id: string; name: string; extra: string; cost: number }[] = []
   for (const w of data.value.workers) {
     const mine = (fixed[w.id] ?? []).filter((x) => x.date === j.date)
-    if (!canAdd(mine, j, w, data.value.zones, cfg).ok) continue
-    const extra = dayCost([...mine, j], w, data.value.zones, cfg, priority.value / 100) - dayCost(mine, w, data.value.zones, cfg, priority.value / 100)
+    const placed = bestPlacement(mine, j, w, data.value.zones, cfg)
+    if (!placed) continue
+    const extra = dayCost([...mine, placed], w, data.value.zones, cfg, priority.value / 100) - dayCost(mine, w, data.value.zones, cfg, priority.value / 100)
     res.push({ id: w.id, name: w.name, extra: '', cost: extra - (w.id === j.stickyWorkerId ? 1e6 : 0) })
   }
   res.sort((a, b) => a.cost - b.cost)
@@ -319,24 +336,28 @@ function whyNot(j: PlanJob): string {
   if (!data.value) return ''
   const fixed = byWorker(data.value.jobs, new Set([j.id]))
   const reasons = data.value.workers.map((w) => {
-    const r = canAdd((fixed[w.id] ?? []).filter((x) => x.date === j.date), j, w, data.value!.zones, cfg)
-    return r.ok ? '' : `${w.name} ${r.reason}`
+    const r = whyNoPlacement((fixed[w.id] ?? []).filter((x) => x.date === j.date), j, w, data.value!.zones, cfg)
+    return r ? `${w.name} ${r}` : ''
   }).filter(Boolean)
   return reasons.length ? reasons.join('; ') + '.' : 'there are no active instructors. Add one under Instructors.'
 }
+
+/** How a lesson's time reads: its exact time, or the client's window while the time is still open */
+const isOpen = (j: Job) => j.windowStart != null && j.windowEnd != null
+const when = (j: Job) => (isOpen(j) ? `${fmtDateTime(iso(j.windowStart!))} – ${fmtTime(iso(j.windowEnd!))} window` : `${fmtDateTime(iso(j.start))} – ${fmtTime(iso(j.end))}`)
 
 function suggest() {
   if (!data.value) return
   error.value = ''; notice.value = ''
   const movable = data.value.jobs.filter((j) => !j.instructorId || rebalance.value)
   const fixed = byWorker(data.value.jobs, new Set(movable.map((j) => j.id)))
-  const res = optimizeAssignments({ jobs: movable, fixed, workers: data.value.workers, zones: data.value.zones, cfg, priority: priority.value / 100, continuity: continuity.value })
+  const res = optimizeAssignments({ jobs: movable, fixed, workers: data.value.workers, zones: data.value.zones, cfg, priority: priority.value / 100, continuity: continuity.value, areaPenaltyCents: areaPenalty.value })
   switchedIds.value = new Set(res.switched)
   const byId = new Map(data.value.jobs.map((j) => [j.id, j]))
   proposals.value = Object.entries(res.assignments)
     .filter(([jobId, wid]) => byId.get(jobId)!.instructorId !== wid)
-    .map(([jobId, wid]) => ({ job: byId.get(jobId)!, workerId: wid }))
-    .sort((a, b) => a.job.start - b.job.start)
+    .map(([jobId, wid]) => { const t = res.times[jobId]; const j = byId.get(jobId)!; return { job: j, workerId: wid, start: t?.start ?? j.start, end: t?.end ?? j.end } })
+    .sort((a, b) => a.start - b.start)
   leftOver.value = res.unassigned.filter((u) => !byId.get(u.job.id)!.instructorId).map((u) => ({ job: byId.get(u.job.id)!, reasons: u.reasons }))
   for (const k of Object.keys(picked)) delete picked[k]
   for (const p of proposals.value) picked[p.job.id] = true
@@ -347,8 +368,9 @@ function selectAll(v: boolean) { for (const p of proposals.value) picked[p.job.i
 async function assignOne(j: PlanJob, workerId: string) {
   error.value = ''; notice.value = ''; busy.value = j.id
   try {
-    await setInstructor(j, workerId)
-    notice.value = `Assigned to ${nameOf(workerId)}.`
+    const placed = bestPlacement(byWorker(data.value!.jobs, new Set([j.id]))[workerId]?.filter((x) => x.date === j.date) ?? [], j, data.value!.workers.find((w) => w.id === workerId)!, data.value!.zones, cfg)
+    await setInstructor(j, workerId, placed?.start ?? j.start, placed?.end ?? j.end)
+    notice.value = `Assigned to ${nameOf(workerId)}${isOpen(j) && placed ? ` at ${fmtTime(iso(placed.start))}` : ''}.`
     delete choice[j.id]
     await load(false)
   } catch (e: any) { error.value = e?.message ?? 'Could not assign' } finally { busy.value = '' }
@@ -362,13 +384,12 @@ async function unassignOne(j: PlanJob) {
   await load(false)
 }
 
-/** Check the database's own availability rule, then assign. */
-async function setInstructor(j: PlanJob, workerId: string) {
-  const { data: free, error: rErr } = await supabase.rpc('can_instructor_take_booking', { p_instructor_id: workerId, p_start: iso(j.start), p_end: iso(j.end), p_exclude_booking_id: j.id })
-  if (rErr) throw rErr
-  if (!free) throw new Error(`${nameOf(workerId)} is unavailable then (outside their hours, a conflict, or the daily limit).`)
-  const { error: err } = await supabase.from('bookings').update({ instructor_id: workerId, status: 'confirmed' }).eq('id', j.id)
-  if (err) throw err
+/** The database checks the availability rule and (for a client window) that the time is inside it, then assigns. */
+async function setInstructor(j: PlanJob, workerId: string, start?: number, end?: number) {
+  const args: Record<string, unknown> = { p_booking: j.id, p_instructor: workerId }
+  if (isOpen(j)) { args.p_start = iso(start ?? j.start); args.p_end = iso(end ?? j.end) }
+  const { error: err } = await supabase.rpc('place_booking', args)
+  if (err) throw new Error(`${nameOf(workerId)}: ${err.message}`)
 }
 
 async function applySelected() {
@@ -377,7 +398,7 @@ async function applySelected() {
   const failed: string[] = []
   // Moves first would free time for later ones, so apply in time order and report any that the database refuses
   for (const p of proposals.value.filter((x) => picked[x.job.id])) {
-    try { await setInstructor(p.job, p.workerId); ok++ } catch (e: any) { failed.push(`${p.job.swimmer} (${fmtDateTime(iso(p.job.start))}): ${e?.message ?? 'failed'}`) }
+    try { await setInstructor(p.job, p.workerId, p.start, p.end); ok++ } catch (e: any) { failed.push(`${p.job.swimmer} (${fmtDateTime(iso(p.start))}): ${e?.message ?? 'failed'}`) }
   }
   applying.value = false
   notice.value = ok ? `Assigned ${ok} lesson${ok === 1 ? '' : 's'}.` : ''
@@ -426,6 +447,7 @@ async function load(showSpinner = true) {
   try {
     data.value = await loadPlanData(from.value, to.value)
     cfg.changeoverMinutes = data.value.bufferMinutes
+    cfg.startGridMinutes = data.value.startGridMinutes
     suggested.value = false; proposals.value = []
     await applyGoogle()
   } catch (e: any) { error.value = e?.message ?? 'Could not load lessons' } finally { loading.value = false }

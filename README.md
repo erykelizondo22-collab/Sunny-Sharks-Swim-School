@@ -109,3 +109,11 @@ The Routes page uses real driving times from Google when the Supabase secret `GO
 - **One instructor per package**: a package remembers the instructor who gave its first lesson. The planner (Routes → Planner settings) can strongly prefer that instructor, always keep it, or ignore it. The owner can move a package with the `set_credit_instructor` function.
 - Migrations 12, 13 and 14 add this. Migration 13 also adds `client_credits.updated_at`, which older databases were missing.
 - **Gap between lessons**: drive time plus a 5 minute buffer (a "Buffer between lessons" box on the Instructors, Routes and Hiring & Capacity pages; saved in `app_settings`, default 5). Lessons at the same address, like siblings, need no gap and run back to back. The old per-instructor buffer setting is gone (migrations 15 and 16).
+
+### Client windows, start-time grid, and same-area scheduling (migration 17)
+
+- **Clients give a window, not a time.** The booking form asks for a 2-hour window ("I'm free 9:00–11:00 AM"). The booking is saved with `window_start`/`window_end` and `time_pending = true`; `scheduled_start` holds a placeholder (window start) until it is placed.
+- **The planner picks the exact time.** On *Routes & scheduling*, "Suggest the best assignments" chooses both the instructor and the start time inside each window: right after a nearby lesson (drive time plus the buffer, none at the same address), rounded **up** to the next 5-minute mark (or 10, see below). Applying a suggestion calls the owner-only `place_booking` function, which re-checks the instructor's hours, conflicts and daily limit and that the time is inside the window, then confirms the lesson.
+- **Start-time grid and buffer** are both saved settings (card on Instructors, Routes and Capacity). The grid is 5 or 10 minutes.
+- **Same area.** The planner charges extra for sending an instructor to a zone that is new to them that day or across the range (less if the zone is next door). Set it under *Planner settings* (strongly / some / off).
+- Lessons with an exact time (owner-entered, or already placed) are never moved in time.

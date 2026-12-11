@@ -26,34 +26,14 @@ Deno.serve(async (req) => {
 
     if (action === 'assign') {
       if (!bookingId || !instructorId) return errorResponse('bookingId and instructorId required', 400);
-
-      const { data: booking, error: bErr } = await supabase
-        .from('bookings')
-        .select('scheduled_start, scheduled_end')
-        .eq('id', bookingId)
-        .maybeSingle();
-      if (bErr) throw bErr;
-      if (!booking) return errorResponse('Booking not found', 404);
-
-      const { data: instructor, error: iErr } = await supabase
-        .from('instructor_profiles')
-        .select('id')
-        .eq('id', instructorId)
-        .maybeSingle();
-      if (iErr) throw iErr;
-      if (!instructor) return errorResponse('Instructor not found', 404);
-
-      const start = scheduledStart ?? booking.scheduled_start;
-      const end = scheduledEnd ?? booking.scheduled_end;
-      if (!(await canTake(instructorId, start, end, bookingId))) {
-        return errorResponse('Instructor is unavailable (outside their weekly hours, a conflict, or daily limit)', 409);
-      }
-
-      const { error } = await supabase
-        .from('bookings')
-        .update({ instructor_id: instructorId, scheduled_start: start, scheduled_end: end, status: 'confirmed' })
-        .eq('id', bookingId);
-      if (error) throw error;
+      // place_booking checks the owner, the instructor's hours/conflicts/daily limit, and (for a client window) that the time is inside it
+      const { error } = await supabase.rpc('place_booking', {
+        p_booking: bookingId,
+        p_instructor: instructorId,
+        p_start: scheduledStart ?? null,
+        p_end: scheduledEnd ?? null,
+      });
+      if (error) return errorResponse(error.message, 409);
       return successResponse({ assigned: true });
     }
 
@@ -73,6 +53,7 @@ Deno.serve(async (req) => {
         .select('id, scheduled_start, scheduled_end, credit:client_credits(instructor_id)')
         .is('instructor_id', null)
         .eq('status', 'pending')
+        .eq('time_pending', false)   // lessons waiting for an exact time are placed from the Routes planner
         .order('scheduled_start');
       if (pErr) throw pErr;
 

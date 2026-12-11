@@ -1,7 +1,7 @@
 <template>
   <div class="max-w-2xl">
     <h1 class="text-3xl font-bold mb-1">Book a lesson</h1>
-    <p class="text-gray-600 mb-8">Pick a swimmer, a pool and a time. We’ll assign your instructor and confirm shortly.</p>
+    <p class="text-gray-600 mb-8">Pick a swimmer, a pool and a two-hour window when you’re free. We’ll choose the exact start time inside it so your instructor can come straight from a nearby lesson, then confirm it with you.</p>
 
     <p v-if="loading" class="text-gray-500">Loading…</p>
 
@@ -38,17 +38,17 @@
         <div class="grid sm:grid-cols-2 gap-4">
           <div><label class="label" for="bk-d">Date</label><input id="bk-d" v-model="form.date" type="date" class="input" :min="minDate" required /></div>
           <div>
-            <label class="label" for="bk-t">Start time (Eastern)</label>
+            <label class="label" for="bk-t">I’m free between (Eastern)</label>
             <select id="bk-t" v-model="form.time" class="input" required>
-              <option v-for="t in SLOTS" :key="t" :value="t">{{ display(t) }}</option>
+              <option v-for="t in SLOTS" :key="t" :value="t">{{ display(t) }} – {{ display(plus(t, WINDOW_MINUTES)) }}</option>
             </select>
           </div>
         </div>
-        <p class="text-sm text-gray-500">Lessons are {{ LESSON_MINUTES }} minutes. Times are Eastern. You can reschedule up to {{ cutoff }} hours before the lesson.</p>
+        <p class="text-sm text-gray-500">Lessons are {{ LESSON_MINUTES }} minutes and will start somewhere inside your window. Times are Eastern. You can change your window up to {{ cutoff }} hours before the lesson.</p>
 
         <p v-if="error" class="text-red-600" role="alert">{{ error }}</p>
         <p v-if="success" class="text-green-700" role="status">
-          Request received! It shows as “pending” until an instructor is assigned.
+          Request received! It shows as “pending” until we pick your exact start time and instructor.
           <router-link to="/client/bookings" class="underline font-medium">View my bookings</router-link>
         </p>
         <button class="btn-primary w-full" :disabled="submitting">{{ submitting ? 'Booking…' : 'Request this time' }}</button>
@@ -65,8 +65,10 @@ import { useSiteConfigStore } from '@/stores/siteConfig'
 import { addDays, etToIso, todayET } from '@/utils/format'
 
 const LESSON_MINUTES = 30
+const WINDOW_MINUTES = 120
 const SLOTS: string[] = []
-for (let m = 8 * 60; m <= 18 * 60; m += 30) SLOTS.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`)
+for (let m = 8 * 60; m <= 17 * 60; m += 30) SLOTS.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`)
+const plus = (t: string, mins: number) => { const [h, m] = t.split(':').map(Number); const x = h * 60 + m + mins; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}` }
 const display = (t: string) => {
   const [h, m] = t.split(':').map(Number)
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
@@ -130,12 +132,13 @@ async function submit() {
   const start = etToIso(form.date, form.time)
   if (new Date(start).getTime() <= Date.now() + 60 * 60 * 1000) { error.value = 'Please choose a time in the future.'; return }
   const end = new Date(new Date(start).getTime() + LESSON_MINUTES * 60000).toISOString()
+  const windowEnd = new Date(new Date(start).getTime() + WINDOW_MINUTES * 60000).toISOString()
 
   const { data: zoneRow } = await supabase.from('client_addresses').select('zone_id').eq('id', address.id).single()
   submitting.value = true
   const { error: err } = await supabase.from('bookings').insert({
     client_id: auth.user.id, swimmer_id: form.swimmerId, address_id: address.id, credit_id: credit.id,
-    package_id: credit.package_id, zone_id: zoneRow?.zone_id, status: 'pending', scheduled_start: start, scheduled_end: end,
+    package_id: credit.package_id, zone_id: zoneRow?.zone_id, status: 'pending', scheduled_start: start, scheduled_end: end, window_start: start, window_end: windowEnd,
   })
   submitting.value = false
   if (err) { error.value = err.message; return }
