@@ -20,7 +20,7 @@
                 <span class="hidden sm:block text-sm font-medium text-text">{{ authStore.user?.full_name || 'Owner' }}</span>
                 <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
               </button>
-              <div v-show="showUserMenu" class="absolute right-0 mt-2 w-56 bg-white rounded-lg shadow-lg border border-gray-100 py-1 z-50">
+              <div v-show="showUserMenu" class="absolute right-0 mt-2 w-56 bg-white rounded-lg shadow-lg border border-gray-100 py-1 z-50 overflow-y-auto overscroll-contain" style="max-height: calc(100vh - 5rem); max-height: calc(100dvh - 5rem)">
                 <div class="px-4 py-2 border-b border-gray-100">
                   <p class="text-sm font-medium text-text">{{ authStore.user?.full_name }}</p>
                   <p class="text-xs text-gray-500">{{ authStore.user?.email }}</p>
@@ -32,7 +32,7 @@
                 <router-link to="/owner/lessons" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Lessons</router-link>
                 <router-link to="/owner/routes" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Routes &amp; Scheduling</router-link>
                 <router-link to="/owner/availability" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Instructor Availability</router-link>
- <router-link to="/owner/pools" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Pools &amp; Hiring</router-link>
+                <router-link to="/owner/pools" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Pools &amp; Hiring</router-link>
                 <router-link to="/owner/capacity" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Hiring &amp; Capacity</router-link>
                 <router-link to="/owner/payroll" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Payroll</router-link>
                 <router-link to="/owner/payouts" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Revenue &amp; Margin</router-link>
