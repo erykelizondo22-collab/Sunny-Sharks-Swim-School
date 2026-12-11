@@ -1,7 +1,7 @@
 // Loads lessons, instructors and zones for route planning and turns them into the shapes routing.ts needs.
 import { supabase } from '@/utils/supabase'
 import { addDays, dateET, etToIso, titleCase } from '@/utils/format'
-import { DEFAULT_ROUTING, evaluateDay, type DayStats, type Job, type PlannedLeg, type RoutingConfig, type Worker, type ZoneGeo } from '@/utils/routing'
+import { DEFAULT_ROUTING, evaluateDay, type DayStats, type HoursBlock, type Job, type PlannedLeg, type RoutingConfig, type Worker, type ZoneGeo } from '@/utils/routing'
 
 export interface PlanJob extends Job {
   status: string
@@ -20,22 +20,29 @@ export interface PlanData {
   jobs: PlanJob[]
 }
 
+/** '09:30:00' -> 570 */
+export const hhmmToMin = (t: string) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0) }
+
 export const zoneLabel = (d: PlanData, id: string) => d.zoneNames[id] ?? titleCase(id)
 
 /** Pending/confirmed lessons from `from` to `to` (inclusive, Eastern dates) plus everything needed to plan them. */
 export async function loadPlanData(from: string, to: string, statuses: string[] = ['pending', 'confirmed']): Promise<PlanData> {
-  const [b, i, z, p] = await Promise.all([
+  const [b, i, z, p, av, am, ad] = await Promise.all([
+
     supabase.from('bookings')
-      .select('id, status, zone_id, instructor_id, address_id, package_id, scheduled_start, scheduled_end, swimmer:swimmers(nickname), client:profiles!bookings_client_id_fkey(full_name), address:client_addresses(address_line1, city, zip_code, lat, lng)')
+      .select('id, status, zone_id, instructor_id, address_id, package_id, credit_id, credit:client_credits(instructor_id), scheduled_start, scheduled_end, swimmer:swimmers(nickname), client:profiles!bookings_client_id_fkey(full_name), address:client_addresses(address_line1, city, zip_code, lat, lng)')
       .in('status', statuses)
       .gte('scheduled_start', etToIso(from, '00:00'))
       .lt('scheduled_start', etToIso(addDays(to, 1), '00:00'))
       .order('scheduled_start'),
-    supabase.from('instructor_profiles').select('id, service_zones, hourly_rate_cents, mileage_rate_cents_per_mile, buffer_minutes, max_daily_lessons, profiles(full_name)').eq('is_active', true),
+    supabase.from('instructor_profiles').select('id, hourly_rate_cents, mileage_rate_cents_per_mile, buffer_minutes, max_daily_lessons, profiles(full_name)').eq('is_active', true),
     supabase.from('zones').select('id, display_name, lat, lng, is_active, drive_time_minutes_to'),
     supabase.from('packages').select('id, price_cents, lesson_count'),
+    supabase.from('instructor_availability').select('instructor_id, weekday, start_time, end_time'),
+    supabase.from('instructor_availability_months').select('instructor_id, month').eq('status', 'approved'),
+    supabase.from('instructor_availability_dates').select('instructor_id, work_date, start_time, end_time').gte('work_date', from).lte('work_date', to),
   ])
-  const err = b.error ?? i.error ?? z.error ?? p.error
+  const err = b.error ?? i.error ?? z.error ?? p.error ?? av.error ?? am.error ?? ad.error
   if (err) throw err
 
   const perLesson: Record<string, number> = {}
@@ -49,8 +56,17 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
     zoneNames[x.id] = x.display_name
     zoneActive[x.id] = x.is_active
   }
+  const hoursBy = new Map<string, HoursBlock[]>()
+  for (const x of (av.data ?? []) as any[]) (hoursBy.get(x.instructor_id) ?? hoursBy.set(x.instructor_id, []).get(x.instructor_id)!).push({ day: x.weekday, start: hhmmToMin(x.start_time), end: hhmmToMin(x.end_time) })
+  const monthsBy = new Map<string, Set<string>>()
+  for (const x of (am.data ?? []) as any[]) (monthsBy.get(x.instructor_id) ?? monthsBy.set(x.instructor_id, new Set()).get(x.instructor_id)!).add(String(x.month).slice(0, 7))
+  const datedBy = new Map<string, Map<string, { start: number; end: number }[]>>()
+  for (const x of (ad.data ?? []) as any[]) {
+    const m = datedBy.get(x.instructor_id) ?? datedBy.set(x.instructor_id, new Map()).get(x.instructor_id)!
+    ;(m.get(x.work_date) ?? m.set(x.work_date, []).get(x.work_date)!).push({ start: hhmmToMin(x.start_time), end: hhmmToMin(x.end_time) })
+  }
   const workers: Worker[] = ((i.data ?? []) as any[]).map((x) => ({
-    id: x.id, name: x.profiles?.full_name ?? 'Unnamed', zones: x.service_zones ?? [], rateCents: x.hourly_rate_cents,
+    id: x.id, name: x.profiles?.full_name ?? 'Unnamed', hours: hoursBy.get(x.id) ?? [], approvedMonths: monthsBy.get(x.id) ?? new Set<string>(), dated: datedBy.get(x.id) ?? new Map(), rateCents: x.hourly_rate_cents,
     mileCents: x.mileage_rate_cents_per_mile ?? 0, bufferMinutes: x.buffer_minutes ?? 15, maxDaily: x.max_daily_lessons ?? 6,
   }))
   const jobs: PlanJob[] = ((b.data ?? []) as any[]).map((x) => {
@@ -58,11 +74,16 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
     return {
       id: x.id, start: new Date(x.scheduled_start).getTime(), end: new Date(x.scheduled_end).getTime(), date: dateET(x.scheduled_start),
       zoneId: x.zone_id, addressId: x.address_id, lat: a.lat, lng: a.lng, revenueCents: perLesson[x.package_id] ?? 0,
+      creditId: x.credit_id ?? null, stickyWorkerId: x.credit?.instructor_id ?? null,
       status: x.status, instructorId: x.instructor_id, swimmer: x.swimmer?.nickname ?? 'Swimmer', client: x.client?.full_name ?? 'Client',
       addressText: `${a.address_line1 ?? ''}, ${a.city ?? ''}`.replace(/^, /, ''),
       mapsAddress: [a.address_line1, a.city, 'FL', a.zip_code].filter(Boolean).join(', '),
     }
   })
+  // A package that has no remembered instructor yet follows whoever already has one of its lessons
+  const firstByCredit = new Map<string, string>()
+  for (const j of [...jobs].sort((a, b) => a.start - b.start)) if (j.creditId && j.instructorId && !firstByCredit.has(j.creditId)) firstByCredit.set(j.creditId, j.instructorId)
+  for (const j of jobs) if (!j.stickyWorkerId && j.creditId) j.stickyWorkerId = firstByCredit.get(j.creditId) ?? null
   return { zones, zoneNames, zoneActive, workers, jobs }
 }
 

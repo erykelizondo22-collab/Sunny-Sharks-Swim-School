@@ -51,13 +51,8 @@ Deno.serve(async (req) => {
       if (pErr) throw pErr;
 
       if (role === 'instructor') {
-        const { data: firstZone } = await admin.from('zones').select('id').eq('is_active', true).order('display_name').limit(1).maybeSingle();
-        const zones = Array.isArray(body.serviceZones) && body.serviceZones.length
-          ? body.serviceZones.map((z: unknown) => clean(z, 60)).filter(Boolean)
-          : firstZone ? [firstZone.id] : [];
         const { error: iErr } = await admin.from('instructor_profiles').upsert({
           id: userId,
-          service_zones: zones,
           hourly_rate_cents: toInt(body.hourlyRateCents, 3500),
           mileage_rate_cents_per_mile: toInt(body.mileageRateCentsPerMile, 65),
         }, { onConflict: 'id' });

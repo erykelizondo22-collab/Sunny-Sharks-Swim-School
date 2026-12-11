@@ -29,7 +29,7 @@ Deno.serve(async (req) => {
 
       const { data: booking, error: bErr } = await supabase
         .from('bookings')
-        .select('zone_id, scheduled_start, scheduled_end')
+        .select('scheduled_start, scheduled_end')
         .eq('id', bookingId)
         .maybeSingle();
       if (bErr) throw bErr;
@@ -37,19 +37,16 @@ Deno.serve(async (req) => {
 
       const { data: instructor, error: iErr } = await supabase
         .from('instructor_profiles')
-        .select('service_zones')
+        .select('id')
         .eq('id', instructorId)
         .maybeSingle();
       if (iErr) throw iErr;
       if (!instructor) return errorResponse('Instructor not found', 404);
-      if (!instructor.service_zones.includes(booking.zone_id)) {
-        return errorResponse('Instructor does not serve this zone', 400);
-      }
 
       const start = scheduledStart ?? booking.scheduled_start;
       const end = scheduledEnd ?? booking.scheduled_end;
       if (!(await canTake(instructorId, start, end, bookingId))) {
-        return errorResponse('Instructor is unavailable (conflict, buffer, or daily limit)', 409);
+        return errorResponse('Instructor is unavailable (outside their weekly hours, a conflict, buffer, or daily limit)', 409);
       }
 
       const { error } = await supabase
@@ -73,7 +70,7 @@ Deno.serve(async (req) => {
     if (action === 'optimize') {
       const { data: pending, error: pErr } = await supabase
         .from('bookings')
-        .select('id, zone_id, scheduled_start, scheduled_end')
+        .select('id, scheduled_start, scheduled_end, credit:client_credits(instructor_id)')
         .is('instructor_id', null)
         .eq('status', 'pending')
         .order('scheduled_start');
@@ -81,15 +78,16 @@ Deno.serve(async (req) => {
 
       const { data: instructors, error: iErr } = await supabase
         .from('instructor_profiles')
-        .select('id, service_zones')
+        .select('id')
         .eq('is_active', true);
       if (iErr) throw iErr;
 
-      // Simple greedy assignment
+      // Simple greedy assignment. A package's own instructor is tried first so each child stays with one instructor.
       let assigned = 0;
       for (const booking of pending ?? []) {
-        for (const instructor of instructors ?? []) {
-          if (!instructor.service_zones.includes(booking.zone_id)) continue;
+        const usual = (booking as { credit?: { instructor_id?: string | null } | null }).credit?.instructor_id ?? null;
+        const ordered = [...(instructors ?? [])].sort((a, b) => Number(b.id === usual) - Number(a.id === usual));
+        for (const instructor of ordered) {
           if (!(await canTake(instructor.id, booking.scheduled_start, booking.scheduled_end, booking.id))) continue;
 
           const { error } = await supabase

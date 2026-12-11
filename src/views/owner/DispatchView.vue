@@ -3,7 +3,7 @@
     <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
       <div>
         <h1 class="text-3xl font-bold">Dispatch board</h1>
-        <p class="text-gray-600">Assign instructors to booked lessons. Only instructors who serve the lesson’s zone and are free at that time can be assigned.</p>
+        <p class="text-gray-600">Assign instructors to booked lessons. Only instructors who are scheduled to work and free at that time can be assigned.</p>
       </div>
       <div class="flex flex-wrap items-end gap-3">
         <div><label class="label" for="d-from">From</label><input id="d-from" v-model="from" type="date" class="input" @change="load" /></div>
@@ -33,7 +33,7 @@
               </select>
               <button type="button" class="btn-primary px-4 py-3" :disabled="!choice[b.id] || busy === b.id" @click="assign(b)">Assign</button>
             </div>
-            <p v-if="!eligible(b).length" class="w-full text-sm text-yellow-700">No active instructor serves {{ titleCase(b.zone_id) }}. Add the zone to an instructor under Instructors.</p>
+            <p v-if="!eligible(b).length" class="w-full text-sm text-yellow-700">No active instructors yet. Add one under Instructors.</p>
           </li>
         </ul>
       </section>
@@ -66,7 +66,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { supabase, ownerDispatch } from '@/utils/supabase'
 import { addDays, etToIso, fmtDateTime, fmtTime, label, statusBadge, titleCase, todayET } from '@/utils/format'
 
-interface Inst { id: string; name: string; zones: string[] }
+interface Inst { id: string; name: string }
 const from = ref(todayET())
 const to = ref(addDays(todayET(), 14))
 const bookings = ref<any[]>([])
@@ -86,7 +86,7 @@ const assignedByInstructor = computed(() => {
   for (const b of assigned.value) (m.get(b.instructor_id) ?? m.set(b.instructor_id, []).get(b.instructor_id)!).push(b)
   return [...m.entries()].map(([id, items]) => ({ id, name: nameOf(id), items }))
 })
-const eligible = (b: any) => instructors.value.filter((i) => i.zones.includes(b.zone_id))
+const eligible = (_b: any) => instructors.value
 
 async function load() {
   loading.value = true; error.value = ''
@@ -97,11 +97,11 @@ async function load() {
       .gte('scheduled_start', etToIso(from.value, '00:00'))
       .lt('scheduled_start', etToIso(addDays(to.value, 1), '00:00'))
       .order('scheduled_start'),
-    supabase.from('instructor_profiles').select('id, service_zones, profiles(full_name)').eq('is_active', true),
+    supabase.from('instructor_profiles').select('id, profiles(full_name)').eq('is_active', true),
   ])
   if (bErr || iErr) error.value = (bErr ?? iErr)!.message
   bookings.value = bk ?? []
-  instructors.value = (ins ?? []).map((i: any) => ({ id: i.id, name: i.profiles?.full_name ?? 'Unnamed', zones: i.service_zones ?? [] }))
+  instructors.value = (ins ?? []).map((i: any) => ({ id: i.id, name: i.profiles?.full_name ?? 'Unnamed' }))
   loading.value = false
 }
 

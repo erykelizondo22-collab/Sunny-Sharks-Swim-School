@@ -99,3 +99,12 @@ The business absorbs Stripe's fee (default 2.9% + 30c per payment; override with
 
 ## Google Maps drive times (optional)
 The Routes page uses real driving times from Google when the Supabase secret `GOOGLE_MAPS_API_KEY` is set (Google Cloud: enable **Routes API**, create an API key restricted to the Routes API). The key is used only by the `owner-route-matrix` edge function, never in the browser. Without it, the planner falls back to zone-to-zone estimates.
+
+## Instructor hours, monthly availability, and hiring
+
+- **Every instructor teaches in every zone.** Zones still set where lessons happen and the drive times, but they no longer decide who can be assigned.
+- **Weekly hours** (Owner → Instructors): the default schedule. An instructor with no hours can't be assigned anything.
+- **Monthly availability** (Instructor → My Availability, Owner → Instructor Availability): instructors send their dates and hours for the next months, due 30 days before the month starts (the instructor page shows a reminder banner as the due date approaches). When the owner **approves** a month, those dates are the schedule for that month (a date with no hours is a day off). A month that isn't approved uses the weekly hours. Reopening a month hands it back to the instructor.
+- **Hiring & capacity** (Owner → Hiring & Capacity): scheduled instructors vs. lessons needed by weekday and hour, how full each instructor is, and which zones the unmet lessons are in.
+- **One instructor per package**: a package remembers the instructor who gave its first lesson. The planner (Routes → Planner settings) can strongly prefer that instructor, always keep it, or ignore it. The owner can move a package with the `set_credit_instructor` function.
+- Migrations 12, 13 and 14 add this. Migration 13 also adds `client_credits.updated_at`, which older databases were missing.

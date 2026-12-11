@@ -3,7 +3,7 @@
     <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
       <div>
         <h1 class="text-3xl font-bold">Instructors</h1>
-        <p class="text-gray-600">Pay rates, service zones, credentials, and what appears on the public site.</p>
+        <p class="text-gray-600">Weekly hours, pay rates, credentials, and what appears on the public site. Every instructor teaches in every zone; their hours decide when they can be booked.</p>
       </div>
     </div>
     <p v-if="error" class="text-red-600 mb-4" role="alert">{{ error }}</p>
@@ -94,15 +94,31 @@
                 <input :id="`tx-${r.id}`" v-model="r.tax_override" class="input" inputmode="decimal" placeholder="Blank = use the default in Payroll settings" />
               </div>
             </div>
-            <fieldset>
-              <legend class="label">Service zones</legend>
-              <div class="grid grid-cols-2 gap-1">
-                <label v-for="z in allZones" :key="z.id" class="flex items-center gap-2 text-sm"><input v-model="r.service_zones" type="checkbox" :value="z.id" class="w-4 h-4" /> {{ z.display_name }}<span v-if="!z.is_active" class="text-gray-400">(off)</span></label>
-              </div>
-              <p v-if="!allZones.length" class="text-sm text-gray-500">No zones yet. Add them on the Zones page.</p>
-            </fieldset>
           </div>
         </div>
+
+        <!-- Weekly hours -->
+        <fieldset class="mt-6 border border-gray-100 rounded-lg p-4">
+          <legend class="px-2 text-sm font-medium">Weekly hours (Eastern time)</legend>
+          <p class="text-sm text-gray-600 mb-3">When {{ r.name || 'this instructor' }} can teach. Lessons can only be given to them inside these blocks. {{ hoursTotal(r) }}</p>
+          <div class="space-y-2">
+            <div v-for="d in DAYS" :key="d.n" class="flex flex-wrap items-center gap-2">
+              <span class="w-12 text-sm font-medium">{{ d.short }}</span>
+              <template v-if="r.hours[d.n].length">
+                <span v-for="(blk, bi) in r.hours[d.n]" :key="bi" class="inline-flex items-center gap-1">
+                  <input v-model="blk.start" type="time" step="900" class="input !py-1 !w-32" :aria-label="`${r.name} ${d.short} start`" />
+                  <span class="text-gray-400">to</span>
+                  <input v-model="blk.end" type="time" step="900" class="input !py-1 !w-32" :aria-label="`${r.name} ${d.short} end`" />
+                  <button type="button" class="text-red-600 text-sm px-1" :aria-label="`Remove ${d.short} block`" @click="r.hours[d.n].splice(bi, 1)">✕</button>
+                </span>
+              </template>
+              <span v-else class="text-sm text-gray-400">Off</span>
+              <button type="button" class="btn-ghost px-2 py-1 text-sm" @click="addBlock(r, d.n)">+ Add hours</button>
+              <button v-if="d.n === 1 && r.hours[1].length" type="button" class="btn-ghost px-2 py-1 text-sm" @click="copyMonday(r)">Copy to Tue–Fri</button>
+            </div>
+          </div>
+          <p v-if="!hasHours(r)" class="mt-3 text-sm text-yellow-700">No hours set yet, so {{ r.name || 'they' }} can’t be assigned any lessons.</p>
+        </fieldset>
 
         <!-- Credentials -->
         <div class="mt-6 border-t border-gray-100 pt-4">
@@ -143,7 +159,7 @@ const auth = useAuthStore()
 
 interface Row {
   id: string; name: string; email: string; originalEmail: string; phone: string; worker_type: string; zelle_contact: string; tax_override: string; bio: string; public_title: string; specialties_text: string
-  service_zones: string[]; max_daily_lessons: number; buffer_minutes: number; hourly: number; mileage: number
+  hours: Record<number, { start: string; end: string }[]>; max_daily_lessons: number; buffer_minutes: number; hourly: number; mileage: number
   is_active: boolean; show_on_site: boolean; photo_path: string | null
 }
 const rows = ref<Row[]>([])
@@ -154,24 +170,47 @@ const ok = ref('')
 const error = ref('')
 const newEmail = ref('')
 const adding = ref<'' | 'new' | 'existing'>('')
-const allZones = ref<{ id: string; display_name: string; is_active: boolean }[]>([])
 const createdNote = ref('')
 const fresh = reactive({ name: '', email: '', phone: '', password: '', hourly: 35, mileage: 0.65 })
 const photoBusy = ref('')
 
+const DAYS = [
+  { n: 1, short: 'Mon' }, { n: 2, short: 'Tue' }, { n: 3, short: 'Wed' }, { n: 4, short: 'Thu' }, { n: 5, short: 'Fri' }, { n: 6, short: 'Sat' }, { n: 0, short: 'Sun' },
+]
+const hhmm = (t: string) => String(t).slice(0, 5)
+function hoursFor(id: string, av: any[]): Record<number, { start: string; end: string }[]> {
+  const h: Record<number, { start: string; end: string }[]> = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] }
+  for (const w of av) if (w.instructor_id === id) h[w.weekday].push({ start: hhmm(w.start_time), end: hhmm(w.end_time) })
+  return h
+}
+const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + (m || 0) }
+const hasHours = (r: Row) => Object.values(r.hours).some((l) => l.length)
+function hoursTotal(r: Row) {
+  let mins = 0
+  for (const l of Object.values(r.hours)) for (const b of l) if (b.start && b.end && toMin(b.end) > toMin(b.start)) mins += toMin(b.end) - toMin(b.start)
+  return mins ? `That is ${Math.round((mins / 60) * 10) / 10} hours a week.` : ''
+}
+function addBlock(r: Row, day: number) {
+  const list = r.hours[day]
+  const last = list[list.length - 1]
+  list.push(last ? { start: last.end, end: last.end >= '20:00' ? '21:00' : `${String(Math.min(21, toMin(last.end) / 60 + 3) | 0).padStart(2, '0')}:00` } : { start: '09:00', end: '17:00' })
+}
+function copyMonday(r: Row) {
+  for (const d of [2, 3, 4, 5]) r.hours[d] = r.hours[1].map((b) => ({ ...b }))
+}
+
 async function load() {
-  const [{ data, error: err }, { data: cs }, { data: zs }] = await Promise.all([
+  const [{ data, error: err }, { data: cs }, { data: av }] = await Promise.all([
     supabase.from('instructor_profiles').select('*, profiles(full_name, email, phone)').order('hire_date'),
     supabase.from('instructor_credentials').select('*').order('expiry_date'),
-    supabase.from('zones').select('id, display_name, is_active').order('display_name'),
+    supabase.from('instructor_availability').select('instructor_id, weekday, start_time, end_time').order('start_time'),
   ])
-  allZones.value = (zs ?? []) as any
   if (err) { error.value = err.message; loading.value = false; return }
   rows.value = (data ?? []).map((p: any) => ({
     id: p.id, name: p.profiles?.full_name ?? '', email: p.profiles?.email ?? '', originalEmail: p.profiles?.email ?? '', phone: p.profiles?.phone ?? '',
     worker_type: p.worker_type ?? 'contractor', zelle_contact: p.zelle_contact ?? '', tax_override: p.income_tax_override_pct == null ? '' : String(p.income_tax_override_pct),
     bio: p.bio ?? '', public_title: p.public_title ?? '', specialties_text: (p.specialties ?? []).join(', '),
-    service_zones: [...(p.service_zones ?? [])], max_daily_lessons: p.max_daily_lessons, buffer_minutes: p.buffer_minutes,
+    hours: hoursFor(p.id, av ?? []), max_daily_lessons: p.max_daily_lessons, buffer_minutes: p.buffer_minutes,
     hourly: p.hourly_rate_cents / 100, mileage: (p.mileage_rate_cents_per_mile ?? 0) / 100,
     is_active: p.is_active, show_on_site: !!p.show_on_site, photo_path: p.photo_path ?? null,
   }))
@@ -195,6 +234,15 @@ async function save(r: Row) {
     if (pErr) throw pErr
     if (email !== r.originalEmail) { await ownerManageUser({ action: 'update_email', userId: r.id, email }); r.originalEmail = email.toLowerCase(); r.email = email.toLowerCase() }
   } catch (e: any) { busy.value = ''; error.value = e?.message ?? 'Could not save contact details'; return }
+  const windows: { weekday: number; start: string; end: string }[] = []
+  for (const [day, list] of Object.entries(r.hours)) {
+    for (const b of list) {
+      if (!b.start || !b.end || toMin(b.end) <= toMin(b.start)) { busy.value = ''; error.value = `Each block of hours needs an end time after its start (check ${DAYS.find((d) => String(d.n) === day)?.short}).`; return }
+      windows.push({ weekday: Number(day), start: b.start, end: b.end })
+    }
+  }
+  const { error: hErr } = await supabase.rpc('set_instructor_hours', { p_instructor: r.id, p_windows: windows })
+  if (hErr) { busy.value = ''; error.value = hErr.message; return }
   const { error: err } = await supabase.from('instructor_profiles').update({
     worker_type: r.worker_type,
     zelle_contact: r.zelle_contact.trim() || null,
@@ -202,7 +250,6 @@ async function save(r: Row) {
     bio: r.bio.trim() || null,
     public_title: r.public_title.trim() || null,
     specialties: r.specialties_text.split(',').map((s) => s.trim()).filter(Boolean),
-    service_zones: r.service_zones,
     max_daily_lessons: Math.max(1, Math.round(r.max_daily_lessons || 1)),
     buffer_minutes: Math.max(0, Math.round(r.buffer_minutes || 0)),
     hourly_rate_cents: Math.max(0, Math.round((r.hourly || 0) * 100)),
@@ -256,8 +303,7 @@ async function addInstructor() {
     if (prof.role === 'owner') throw new Error('That account is an owner and can’t be made an instructor.')
     const { error: rErr } = await supabase.from('profiles').update({ role: 'instructor' }).eq('id', prof.id)
     if (rErr) throw rErr
-    const firstZone = allZones.value.find((z) => z.is_active)?.id
-    const { error: iErr } = await supabase.from('instructor_profiles').upsert({ id: prof.id, service_zones: firstZone ? [firstZone] : [] }, { onConflict: 'id', ignoreDuplicates: true })
+    const { error: iErr } = await supabase.from('instructor_profiles').upsert({ id: prof.id }, { onConflict: 'id', ignoreDuplicates: true })
     if (iErr) throw iErr
     newEmail.value = ''
     await load()
@@ -275,7 +321,7 @@ async function createInstructor() {
       action: 'create', role: 'instructor', fullName: fresh.name, email: fresh.email, phone: fresh.phone, password: fresh.password || undefined,
       hourlyRateCents: Math.round((fresh.hourly || 0) * 100), mileageRateCentsPerMile: Math.round((fresh.mileage || 0) * 100),
     })
-    createdNote.value = res?.invited ? `Invite emailed to ${fresh.email}. Set their zones below.` : `${fresh.name} can sign in now. Set their zones below.`
+    createdNote.value = res?.invited ? `Invite emailed to ${fresh.email}. Set their weekly hours below.` : `${fresh.name} can sign in now. Set their weekly hours below.`
     Object.assign(fresh, { name: '', email: '', phone: '', password: '' })
     await load()
   } catch (e: any) {

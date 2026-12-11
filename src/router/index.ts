@@ -38,6 +38,7 @@ const ClientProfile = () => import('@/views/client/ProfileView.vue')
 const InstructorDashboard = () => import('@/views/instructor/DashboardView.vue')
 const InstructorSchedule = () => import('@/views/instructor/ScheduleView.vue')
 const InstructorLessons = () => import('@/views/instructor/LessonsView.vue')
+const InstructorAvailability = () => import('@/views/instructor/AvailabilityView.vue')
 const InstructorProfile = () => import('@/views/instructor/ProfileView.vue')
 const InstructorCredentials = () => import('@/views/instructor/CredentialsView.vue')
 const InstructorRoute = () => import('@/views/instructor/RouteView.vue')
@@ -49,6 +50,8 @@ const OwnerThemeEditor = () => import('@/views/owner/ThemeEditorView.vue')
 const OwnerContentEditor = () => import('@/views/owner/ContentEditorView.vue')
 const OwnerMediaManager = () => import('@/views/owner/MediaManagerView.vue')
 const OwnerLessons = () => import('@/views/owner/LessonsView.vue')
+const OwnerAvailability = () => import('@/views/owner/AvailabilityView.vue')
+const OwnerCapacity = () => import('@/views/owner/CapacityView.vue')
 const OwnerRoutes = () => import('@/views/owner/RoutesView.vue')
 const OwnerPayroll = () => import('@/views/owner/PayrollView.vue')
 const OwnerPayouts = () => import('@/views/owner/PayoutsView.vue')
@@ -114,6 +117,7 @@ const routes = [
       { path: 'dashboard', component: InstructorDashboard, name: 'instructor-dashboard' },
       { path: 'schedule', component: InstructorSchedule, name: 'instructor-schedule' },
       { path: 'lessons', component: InstructorLessons, name: 'instructor-lessons' },
+      { path: 'availability', component: InstructorAvailability, name: 'instructor-availability' },
       { path: 'profile', component: InstructorProfile, name: 'instructor-profile' },
       { path: 'credentials', component: InstructorCredentials, name: 'instructor-credentials' },
       { path: 'route', component: InstructorRoute, name: 'instructor-route' },
@@ -134,6 +138,8 @@ const routes = [
       { path: 'media', component: OwnerMediaManager, name: 'owner-media' },
       { path: 'lessons', component: OwnerLessons, name: 'owner-lessons' },
       { path: 'routes', component: OwnerRoutes, name: 'owner-routes' },
+      { path: 'availability', component: OwnerAvailability, name: 'owner-availability' },
+      { path: 'capacity', component: OwnerCapacity, name: 'owner-capacity' },
       { path: 'dispatch', redirect: '/owner/routes' },
       { path: 'groups', component: OwnerGroups, name: 'owner-groups' },
       { path: 'payroll', component: OwnerPayroll, name: 'owner-payroll' },

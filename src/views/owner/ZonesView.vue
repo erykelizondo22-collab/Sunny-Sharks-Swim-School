@@ -3,7 +3,7 @@
     <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
       <div>
         <h1 class="text-3xl font-bold mb-2">Service zones</h1>
-        <p class="text-gray-600 max-w-2xl">Where you teach. Customers can only book in active zones, instructors are assigned by zone, and the drive times between zones power route planning. Add a zone any time, or delete one that was never used.</p>
+        <p class="text-gray-600 max-w-2xl">Where you teach. Customers can only book in active zones, every instructor can teach in every zone (their weekly hours decide when), and the drive times between zones power route planning. Add a zone any time, or delete one that was never used.</p>
       </div>
       <button type="button" class="btn-primary px-5 py-3" @click="showNew = !showNew">{{ showNew ? 'Close' : '+ Add a zone' }}</button>
     </div>
@@ -71,7 +71,6 @@
         </details>
 
         <p class="text-sm text-gray-500">
-          {{ usage[z.id]?.instructors ?? 0 }} active instructor(s) serve this zone ·
           {{ usage[z.id]?.addresses ?? 0 }} customer address(es) ·
           {{ usage[z.id]?.bookings ?? 0 }} booking(s)
         </p>
@@ -95,7 +94,7 @@ interface Row {
   lat: string; lng: string; drive: Record<string, string>; original: Record<string, number>
 }
 const rows = ref<Row[]>([])
-const usage = ref<Record<string, { instructors: number; addresses: number; bookings: number }>>({})
+const usage = ref<Record<string, { addresses: number; bookings: number }>>({})
 const loading = ref(true)
 const busy = ref('')
 const ok = ref('')
@@ -120,9 +119,8 @@ const parseCoord = (s: string, min: number, max: number, name: string): number |
 const slugify = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40)
 
 async function load() {
-  const [{ data: zones, error: zErr }, { data: inst }, { data: addr }, { data: books }] = await Promise.all([
+  const [{ data: zones, error: zErr }, { data: addr }, { data: books }] = await Promise.all([
     supabase.from('zones').select('id, city, display_name, zip_codes, is_active, lat, lng, drive_time_minutes_to').order('display_name'),
-    supabase.from('instructor_profiles').select('service_zones').eq('is_active', true),
     supabase.from('client_addresses').select('zone_id'),
     supabase.from('bookings').select('zone_id'),
   ])
@@ -135,9 +133,8 @@ async function load() {
       drive: Object.fromEntries(Object.entries(original).map(([k, v]) => [k, String(v)])), original,
     }
   })
-  const u: Record<string, { instructors: number; addresses: number; bookings: number }> = {}
-  const bump = (id: string, k: 'instructors' | 'addresses' | 'bookings') => { (u[id] ??= { instructors: 0, addresses: 0, bookings: 0 })[k]++ }
-  for (const i of inst ?? []) for (const id of (i as any).service_zones ?? []) bump(id, 'instructors')
+  const u: Record<string, { addresses: number; bookings: number }> = {}
+  const bump = (id: string, k: 'addresses' | 'bookings') => { (u[id] ??= { addresses: 0, bookings: 0 })[k]++ }
   for (const a of addr ?? []) bump((a as any).zone_id, 'addresses')
   for (const b of books ?? []) bump((b as any).zone_id, 'bookings')
   usage.value = u
@@ -183,7 +180,7 @@ async function create() {
     if (err) throw err
     Object.assign(draft, { display_name: '', city: '', zip_text: '', lat: '', lng: '', is_active: true })
     showNew.value = false
-    notice.value = `${name} added. Add it to an instructor’s service zones (Instructors page) so lessons there can be assigned.`
+    notice.value = `${name} added. Every instructor can teach there, so nothing else to set up.`
     await load()
   } catch (e: any) {
     error.value = e?.message ?? 'Could not add the zone'

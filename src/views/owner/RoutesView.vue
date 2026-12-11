@@ -49,6 +49,15 @@
             <div class="flex justify-between text-xs text-gray-500"><span>Least driving for instructors</span><span>{{ priority }}</span><span>Lowest cost to me</span></div>
             <p class="text-xs text-gray-500 mt-1">At “lowest cost”, a cheaper instructor is preferred even if they drive more. At “least driving”, lessons go to whoever is already nearby. Unpaid driving time is valued at the instructor’s hourly rate.</p>
           </div>
+          <div class="lg:col-span-3">
+            <label class="label" for="s-cont">Keep each child with one instructor for their whole package</label>
+            <select id="s-cont" v-model="continuity" class="input max-w-md">
+              <option value="prefer">Strongly prefer (switch only when needed)</option>
+              <option value="strict">Always (leave the lesson unassigned instead of switching)</option>
+              <option value="off">Don’t consider it</option>
+            </select>
+            <p class="text-xs text-gray-500 mt-1">A package remembers the instructor who gave its first lesson. “Strongly prefer” treats a switch as costing about $50, so it only happens when that instructor truly can’t do the lesson.</p>
+          </div>
           <div><label class="label" for="s-mph">Average driving speed (mph)</label><input id="s-mph" v-model.number="cfg.avgMph" type="number" min="10" max="70" class="input" /></div>
           <div><label class="label" for="s-intra">Drive within a zone (minutes)</label><input id="s-intra" v-model.number="cfg.intraZoneMinutes" type="number" min="1" max="60" class="input" /></div>
           <div><label class="label" for="s-chg">Parking &amp; setup between lessons (min)</label><input id="s-chg" v-model.number="cfg.changeoverMinutes" type="number" min="0" max="30" class="input" /></div>
@@ -91,6 +100,7 @@
                 <span class="text-sm">
                   <span v-if="p.job.instructorId" class="text-gray-500">{{ nameOf(p.job.instructorId) }} → </span>
                   <strong>{{ nameOf(p.workerId) }}</strong>
+                  <span v-if="switchedIds.has(p.job.id)" class="badge-warning ml-2" :title="`This package is with ${nameOf(p.job.stickyWorkerId ?? null)}`">switches instructor</span>
                 </span>
               </li>
             </ul>
@@ -111,6 +121,7 @@
             <div>
               <p class="font-medium">{{ fmtDateTime(iso(j.start)) }} – {{ fmtTime(iso(j.end)) }}</p>
               <p class="text-sm text-gray-600">{{ j.swimmer }} · {{ j.client }} · {{ j.addressText }} ({{ zoneLabel(data, j.zoneId) }})</p>
+              <p v-if="j.stickyWorkerId" class="text-xs text-primary mt-0.5">Package instructor: {{ nameOf(j.stickyWorkerId) }}</p>
             </div>
             <div class="flex items-center gap-2">
               <select v-model="choice[j.id]" class="input min-w-[14rem]" :aria-label="`Instructor for ${j.swimmer}`">
@@ -223,6 +234,8 @@ const useGoogle = ref(true)
 const mapsStatus = ref('')
 const mapsOk = ref(false)
 const rebalance = ref(false)
+const continuity = ref<'off' | 'prefer' | 'strict'>('prefer')
+const switchedIds = ref<Set<string>>(new Set())
 const suggested = ref(false)
 const proposals = ref<{ job: PlanJob; workerId: string }[]>([])
 const leftOver = ref<{ job: PlanJob; reasons: string[] }[]>([])
@@ -293,10 +306,10 @@ function options(j: PlanJob) {
     const mine = (fixed[w.id] ?? []).filter((x) => x.date === j.date)
     if (!canAdd(mine, j, w, data.value.zones, cfg).ok) continue
     const extra = dayCost([...mine, j], w, data.value.zones, cfg, priority.value / 100) - dayCost(mine, w, data.value.zones, cfg, priority.value / 100)
-    res.push({ id: w.id, name: w.name, extra: '', cost: extra })
+    res.push({ id: w.id, name: w.name, extra: '', cost: extra - (w.id === j.stickyWorkerId ? 1e6 : 0) })
   }
   res.sort((a, b) => a.cost - b.cost)
-  return res.map((r, n) => ({ ...r, extra: n === 0 && res.length > 1 ? '  (best fit)' : '' }))
+  return res.map((r, n) => ({ ...r, extra: r.id === j.stickyWorkerId ? '  (their package instructor)' : n === 0 && res.length > 1 ? '  (best fit)' : '' }))
 }
 
 function whyNot(j: PlanJob): string {
@@ -314,7 +327,8 @@ function suggest() {
   error.value = ''; notice.value = ''
   const movable = data.value.jobs.filter((j) => !j.instructorId || rebalance.value)
   const fixed = byWorker(data.value.jobs, new Set(movable.map((j) => j.id)))
-  const res = optimizeAssignments({ jobs: movable, fixed, workers: data.value.workers, zones: data.value.zones, cfg, priority: priority.value / 100 })
+  const res = optimizeAssignments({ jobs: movable, fixed, workers: data.value.workers, zones: data.value.zones, cfg, priority: priority.value / 100, continuity: continuity.value })
+  switchedIds.value = new Set(res.switched)
   const byId = new Map(data.value.jobs.map((j) => [j.id, j]))
   proposals.value = Object.entries(res.assignments)
     .filter(([jobId, wid]) => byId.get(jobId)!.instructorId !== wid)

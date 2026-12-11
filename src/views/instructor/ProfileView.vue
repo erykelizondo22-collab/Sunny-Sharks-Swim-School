@@ -24,24 +24,32 @@
       <section class="card p-6">
         <h2 class="font-semibold mb-3">Your assignment</h2>
         <dl class="grid sm:grid-cols-2 gap-4 text-sm">
-          <div><dt class="text-gray-500">Service zones</dt><dd class="font-medium">{{ zones.length ? zones.map(titleCase).join(', ') : '—' }}</dd></div>
+          <div class="sm:col-span-2">
+            <dt class="text-gray-500">Your weekly hours (Eastern time)</dt>
+            <dd class="font-medium">
+              <ul v-if="hours.length" class="mt-1 space-y-0.5">
+                <li v-for="h in hours" :key="h.day"><span class="inline-block w-12">{{ h.day }}</span>{{ h.text }}</li>
+              </ul>
+              <span v-else>Not set yet. The owner sets these, and you can only be booked inside them.</span>
+            </dd>
+          </div>
           <div><dt class="text-gray-500">Max lessons per day</dt><dd class="font-medium">{{ info.max_daily_lessons }}</dd></div>
           <div><dt class="text-gray-500">Buffer between lessons</dt><dd class="font-medium">{{ info.buffer_minutes }} minutes</dd></div>
           <div><dt class="text-gray-500">Hourly rate</dt><dd class="font-medium">{{ money(info.hourly_rate_cents) }}</dd></div>
           <div><dt class="text-gray-500">Mileage rate</dt><dd class="font-medium">{{ money(info.mileage_rate_cents_per_mile) }} / mile</dd></div>
           <div><dt class="text-gray-500">Start date</dt><dd class="font-medium">{{ fmtDate(info.hire_date) }}</dd></div>
         </dl>
-        <p class="text-xs text-gray-500 mt-4">Zones, rates and limits are set by the owner. Contact them to request changes.</p>
+        <p class="text-xs text-gray-500 mt-4">Hours, rates and limits are set by the owner. Contact them to request changes.</p>
       </section>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { supabase } from '@/utils/supabase'
 import { useAuthStore } from '@/stores/auth'
-import { fmtDate, money, titleCase } from '@/utils/format'
+import { fmtDate, money } from '@/utils/format'
 
 const auth = useAuthStore()
 const f = reactive({ full_name: '', phone: '', bio: '', specialties: '' })
@@ -50,7 +58,8 @@ const loading = ref(true)
 const saving = ref(false)
 const saved = ref(false)
 const error = ref('')
-const zones = computed<string[]>(() => info.value.service_zones ?? [])
+const hours = ref<{ day: string; text: string }[]>([])
+const t12 = (t: string) => { const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}${m ? ':' + String(m).padStart(2, '0') : ''} ${h < 12 ? 'AM' : 'PM'}` }
 
 async function save() {
   if (!auth.user) return
@@ -79,6 +88,11 @@ onMounted(async () => {
   info.value = data ?? {}
   f.bio = data?.bio ?? ''
   f.specialties = (data?.specialties ?? []).join(', ')
+  const { data: av } = await supabase.from('instructor_availability').select('weekday, start_time, end_time').eq('instructor_id', auth.user.id).order('start_time')
+  const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+  hours.value = [1, 2, 3, 4, 5, 6, 0].map((d) => ({ day: names[d], blocks: (av ?? []).filter((x: any) => x.weekday === d) }))
+    .filter((x) => x.blocks.length)
+    .map((x) => ({ day: x.day, text: x.blocks.map((b: any) => `${t12(b.start_time)} – ${t12(b.end_time)}`).join(', ') }))
   loading.value = false
 })
 </script>

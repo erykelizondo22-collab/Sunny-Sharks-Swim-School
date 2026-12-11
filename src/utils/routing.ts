@@ -44,12 +44,23 @@ export interface Job {
   lng?: number | null
   revenueCents: number
   label?: string
+  /** The package (credit) this lesson belongs to, and the instructor that package is already with */
+  creditId?: string | null
+  stickyWorkerId?: string | null
 }
+
+/** One block of an instructor's weekly hours. day: 0 = Sunday ... 6 = Saturday; times are minutes after midnight, Eastern. */
+export interface HoursBlock { day: number; start: number; end: number }
 
 export interface Worker {
   id: string
   name: string
-  zones: string[]
+  /** Weekly hours. Every instructor serves every zone; this is what limits when they can teach. undefined = no limit (tests). */
+  hours?: HoursBlock[]
+  /** Months (YYYY-MM) whose schedule the owner approved from the instructor's own dates */
+  approvedMonths?: Set<string>
+  /** Dates the instructor sent: YYYY-MM-DD -> blocks (minutes after midnight). Used for approved months. */
+  dated?: Map<string, { start: number; end: number }[]>
   rateCents: number        // hourly
   mileCents: number        // per mile
   bufferMinutes: number
@@ -57,6 +68,30 @@ export interface Worker {
 }
 
 export interface Leg { minutes: number; miles: number }
+
+const etFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+const DOW: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }
+/** Weekday (0 = Sunday) and minutes after midnight, Eastern time, for an instant. */
+export function etDayMinutes(ms: number): { day: number; minutes: number; date: string } {
+  const o: Record<string, string> = {}
+  etFmt.formatToParts(new Date(ms)).forEach((p) => { o[p.type] = p.value })
+  return { day: DOW[o.weekday] ?? 0, minutes: Number(o.hour) * 60 + Number(o.minute), date: `${o.year}-${o.month}-${o.day}` }
+}
+
+/** The blocks an instructor works on a date: their approved dates for that month, otherwise their weekly hours. */
+export function blocksOn(w: Pick<Worker, 'hours' | 'approvedMonths' | 'dated'>, date: string, dow: number): { start: number; end: number }[] {
+  if (w.approvedMonths?.has(date.slice(0, 7))) return w.dated?.get(date) ?? []
+  return (w.hours ?? []).filter((h) => h.day === dow).map((h) => ({ start: h.start, end: h.end }))
+}
+
+/** Is the lesson fully inside one of the instructor's weekly blocks? (Blocks never touch, so one block must hold it.) */
+export function withinHours(w: Pick<Worker, 'hours' | 'approvedMonths' | 'dated'>, startMs: number, endMs: number): boolean {
+  if (!w.hours && !w.approvedMonths) return true
+  const a = etDayMinutes(startMs)
+  const b = etDayMinutes(endMs)
+  if (a.date !== b.date || b.minutes < a.minutes) return false
+  return blocksOn(w, a.date, a.day).some((h) => h.start <= a.minutes && h.end >= b.minutes)
+}
 
 const toRad = (d: number) => (d * Math.PI) / 180
 export function haversineMiles(aLat: number, aLng: number, bLat: number, bLng: number): number {
@@ -154,7 +189,7 @@ export function evaluateDay(jobs: Job[], w: Pick<Worker, 'rateCents' | 'mileCent
 
 /** Can this job be added to the instructor's existing jobs for that day? */
 export function canAdd(existing: Job[], job: Job, w: Worker, zones: Map<string, ZoneGeo>, cfg: RoutingConfig): { ok: boolean; reason?: string } {
-  if (!w.zones.includes(job.zoneId)) return { ok: false, reason: 'does not serve this zone' }
+  if (!withinHours(w, job.start, job.end)) return { ok: false, reason: 'is not scheduled to work then' }
   if (existing.length + 1 > w.maxDaily) return { ok: false, reason: 'at max lessons for the day' }
   const ordered = [...existing, job].sort((a, b) => a.start - b.start || a.end - b.end)
   const i = ordered.indexOf(job)
@@ -189,11 +224,16 @@ export interface OptimizeInput {
   cfg?: RoutingConfig
   /** 0..1: 0 = least instructor driving, 1 = lowest cost to you */
   priority?: number
+  /** Keep each package with one instructor: off, prefer (costs `continuityPenaltyCents` to switch), or strict (never switch) */
+  continuity?: 'off' | 'prefer' | 'strict'
+  continuityPenaltyCents?: number
 }
 
 export interface OptimizeResult {
   assignments: Record<string, string>              // jobId -> workerId
   unassigned: { job: Job; reasons: string[] }[]
+  /** Lessons placed with someone other than their package's instructor */
+  switched: string[]
 }
 
 const keyOf = (wid: string, date: string) => `${wid}|${date}`
@@ -201,6 +241,8 @@ const keyOf = (wid: string, date: string) => `${wid}|${date}`
 export function optimizeAssignments(input: OptimizeInput): OptimizeResult {
   const cfg = input.cfg ?? DEFAULT_ROUTING
   const priority = Math.min(1, Math.max(0, input.priority ?? 0.5))
+  const mode = input.continuity ?? 'prefer'
+  const penalty = input.continuityPenaltyCents ?? 5000
   const { workers, zones } = input
   const byId = new Map(workers.map((w) => [w.id, w]))
 
@@ -210,14 +252,30 @@ export function optimizeAssignments(input: OptimizeInput): OptimizeResult {
   const get = (wid: string, date: string) => day.get(keyOf(wid, date)) ?? []
   const assign = new Map<string, string>()
 
-  const candidates = (job: Job) => workers.filter((w) => canAdd(get(w.id, job.date), job, w, zones, cfg).ok)
+  // Package continuity: who each package is with (from the database, from lessons that stay put, or from the first lesson placed here)
+  const creditWorker = new Map<string, string>()
+  for (const [wid, list] of Object.entries(input.fixed)) for (const j of list) if (j.creditId && !creditWorker.has(j.creditId)) creditWorker.set(j.creditId, wid)
+  const stickyOf = (job: Job): string | null => {
+    if (mode === 'off') return null
+    const s = job.stickyWorkerId ?? (job.creditId ? creditWorker.get(job.creditId) ?? null : null)
+    return s && byId.has(s) ? s : null
+  }
+
+  const able = (job: Job) => workers.filter((w) => canAdd(get(w.id, job.date), job, w, zones, cfg).ok)
+  const candidates = (job: Job) => {
+    const list = able(job)
+    const s = stickyOf(job)
+    return mode === 'strict' && s ? list.filter((w) => w.id === s) : list
+  }
+  const switchCost = (job: Job, wid: string) => { const s = stickyOf(job); return s && s !== wid ? penalty : 0 }
   const marginal = (job: Job, w: Worker) => {
     const cur = get(w.id, job.date)
-    return dayCost([...cur, job], w, zones, cfg, priority) - dayCost(cur, w, zones, cfg, priority)
+    return dayCost([...cur, job], w, zones, cfg, priority) - dayCost(cur, w, zones, cfg, priority) + switchCost(job, w.id)
   }
   const put = (job: Job, wid: string) => {
     const k = keyOf(wid, job.date)
     day.set(k, [...get(wid, job.date), job]); assign.set(job.id, wid)
+    if (job.creditId && !creditWorker.has(job.creditId)) creditWorker.set(job.creditId, wid)
   }
   const take = (job: Job) => {
     const wid = assign.get(job.id)!
@@ -247,10 +305,11 @@ export function optimizeAssignments(input: OptimizeInput): OptimizeResult {
       const w0 = byId.get(cur)!
       const without = get(cur, job.date).filter((j) => j.id !== job.id)
       const currentCost = dayCost(get(cur, job.date), w0, zones, cfg, priority)
-      const savedIfRemoved = currentCost - dayCost(without, w0, zones, cfg, priority)
+      const savedIfRemoved = currentCost - dayCost(without, w0, zones, cfg, priority) + switchCost(job, cur)
       let bestW = w0, bestDelta = 0
       for (const w of workers) {
         if (w.id === cur) continue
+        if (mode === 'strict' && stickyOf(job) && w.id !== stickyOf(job)) continue
         if (!canAdd(get(w.id, job.date), job, w, zones, cfg).ok) continue
         const delta = marginal(job, w) - savedIfRemoved
         if (delta < bestDelta - 1) { bestDelta = delta; bestW = w }   // must save at least 1 cent
@@ -265,13 +324,16 @@ export function optimizeAssignments(input: OptimizeInput): OptimizeResult {
     if (assign.has(job.id)) continue
     const reasons = new Set<string>()
     if (!workers.length) reasons.add('no active instructors')
+    const st = stickyOf(job)
+    if (mode === 'strict' && st) reasons.add(`this package is kept with ${byId.get(st)?.name ?? 'its instructor'}, who can’t take it`)
     for (const w of workers) {
       const r = canAdd(get(w.id, job.date), job, w, zones, cfg)
       if (!r.ok && r.reason) reasons.add(`${w.name} ${r.reason}`)
     }
     unassigned.push({ job, reasons: [...reasons] })
   }
-  return { assignments: Object.fromEntries(assign), unassigned }
+  const switched = [...assign].filter(([id, wid]) => { const j = input.jobs.find((x) => x.id === id); const s = j ? stickyOf(j) : null; return !!s && s !== wid }).map(([id]) => id)
+  return { assignments: Object.fromEntries(assign), unassigned, switched }
 }
 
 // -----------------------------------------------------------------------------
@@ -314,23 +376,29 @@ export function findOpenSlots(
     if (!w) continue
     const ordered = [...jobs].sort((a, b) => a.start - b.start)
     if (ordered.length >= w.maxDaily) continue
-    const open = opt.toEpoch(date, opt.dayStartMin)
-    const close = opt.toEpoch(date, opt.dayEndMin)
-    for (let i = 0; i <= ordered.length; i++) {
-      const prev = ordered[i - 1]
-      const next = ordered[i]
-      for (const z of w.zones.filter((id) => zoneIds.includes(id))) {
-        const probe: Job = { id: 'probe', start: 0, end: 0, date, zoneId: z, revenueCents: 0 }
-        const t1 = prev ? leg(prev, probe, zones, cfg) : { minutes: 0, miles: 0 }
-        const t2 = next ? leg(probe, next, zones, cfg) : { minutes: 0, miles: 0 }
-        const direct = prev && next ? leg(prev, next, zones, cfg).minutes : 0
-        const extra = Math.max(0, t1.minutes + t2.minutes - direct)
-        if (extra > opt.maxExtraDrive) continue
-        const from = prev ? prev.end + requiredGap(t1, w.bufferMinutes, cfg) * 60000 : open
-        const to = next ? next.start - requiredGap(t2, w.bufferMinutes, cfg) * 60000 : close
-        const free = (to - from - L) / 60000
-        if (free < 0) continue
-        out.push({ workerId: wid, workerName: w.name, date, windowStart: from, windowEnd: to, freeMinutes: Math.round(free), zoneId: z, extraDriveMinutes: Math.round(extra), after: prev?.id, before: next?.id })
+    // Windows to search: the instructor's hours that day (or the default working day when no hours are loaded)
+    const dow = etDayMinutes(opt.toEpoch(date, 12 * 60)).day
+    const windows = (w.hours || w.approvedMonths)
+      ? blocksOn(w, date, dow).map((h) => ({ open: opt.toEpoch(date, h.start), close: opt.toEpoch(date, h.end) }))
+      : [{ open: opt.toEpoch(date, opt.dayStartMin), close: opt.toEpoch(date, opt.dayEndMin) }]
+    for (const win of windows) {
+      const inWin = ordered.filter((j) => j.start >= win.open && j.end <= win.close)
+      for (let i = 0; i <= inWin.length; i++) {
+        const prev = inWin[i - 1]
+        const next = inWin[i]
+        for (const z of zoneIds) {
+          const probe: Job = { id: 'probe', start: 0, end: 0, date, zoneId: z, revenueCents: 0 }
+          const t1 = prev ? leg(prev, probe, zones, cfg) : { minutes: 0, miles: 0 }
+          const t2 = next ? leg(probe, next, zones, cfg) : { minutes: 0, miles: 0 }
+          const direct = prev && next ? leg(prev, next, zones, cfg).minutes : 0
+          const extra = Math.max(0, t1.minutes + t2.minutes - direct)
+          if (extra > opt.maxExtraDrive) continue
+          const from = prev ? prev.end + requiredGap(t1, w.bufferMinutes, cfg) * 60000 : win.open
+          const to = next ? next.start - requiredGap(t2, w.bufferMinutes, cfg) * 60000 : win.close
+          const free = (to - from - L) / 60000
+          if (free < 0) continue
+          out.push({ workerId: wid, workerName: w.name, date, windowStart: from, windowEnd: to, freeMinutes: Math.round(free), zoneId: z, extraDriveMinutes: Math.round(extra), after: prev?.id, before: next?.id })
+        }
       }
     }
   }

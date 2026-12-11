@@ -10,6 +10,8 @@
       </div>
     </div>
 
+    <AvailabilityReminder />
+
     <p v-if="store.error" class="text-red-600 mb-4" role="alert">{{ store.error }}</p>
     <p v-if="actionError" class="text-red-600 mb-4" role="alert">{{ actionError }}</p>
 
@@ -52,6 +54,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useInstructorStore } from '@/stores/instructor'
+import AvailabilityReminder from '@/components/AvailabilityReminder.vue'
 
 const store = useInstructorStore()
 const busyId = ref<string | null>(null)

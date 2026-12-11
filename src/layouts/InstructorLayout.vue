@@ -28,6 +28,7 @@
                 <router-link to="/instructor/dashboard" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Dashboard</router-link>
                 <router-link to="/instructor/schedule" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Schedule</router-link>
                 <router-link to="/instructor/lessons" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Lessons</router-link>
+                <router-link to="/instructor/availability" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">My Availability</router-link>
                 <router-link to="/instructor/route" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">My Route</router-link>
                 <router-link to="/instructor/earnings" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Earnings</router-link>
                 <router-link to="/instructor/profile" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Profile</router-link>
