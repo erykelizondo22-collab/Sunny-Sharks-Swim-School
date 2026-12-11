@@ -15,6 +15,27 @@
     <p v-if="loading" class="text-gray-500">Loading…</p>
 
     <template v-else-if="data">
+      <!-- The answer -->
+      <section class="card p-6 mb-6 border-l-4" :class="headline.hire > 0 ? 'border-l-red-500' : headline.gaps ? 'border-l-yellow-500' : 'border-l-green-500'" aria-live="polite">
+        <template v-if="!data.jobs.length">
+          <p class="text-lg font-semibold">No lessons booked between {{ dayText(from) }} and {{ dayText(to) }}.</p>
+          <p class="text-gray-600 mt-1">Change the dates above to look at a busier stretch.</p>
+        </template>
+        <template v-else>
+          <p class="text-sm text-gray-500">For the {{ data.jobs.length }} lesson{{ data.jobs.length === 1 ? '' : 's' }} booked {{ dayText(from) }} to {{ dayText(to) }}</p>
+          <p class="text-4xl font-bold mt-1">You need {{ headline.needed }} instructor{{ headline.needed === 1 ? '' : 's' }}</p>
+          <p class="mt-2 text-lg">
+            <template v-if="headline.hire > 0">You have <strong>{{ headline.team }}</strong>, so <strong class="text-red-600">hire {{ headline.hire }} more</strong>.</template>
+            <template v-else-if="headline.gaps">You have <strong>{{ headline.team }}</strong>, which is enough people, but their hours don’t line up with your lessons at {{ headline.gaps }} time{{ headline.gaps === 1 ? '' : 's' }}. Add hours (below) instead of hiring.</template>
+            <template v-else>You have <strong>{{ headline.team }}</strong> with hours set, and that covers every lesson. <strong class="text-green-700">No hiring needed.</strong></template>
+          </p>
+          <p class="text-sm text-gray-500 mt-2">
+            The busiest time is {{ headline.when }}, with {{ headline.peakLessons }} lesson{{ headline.peakLessons === 1 ? '' : 's' }} at once.
+            <template v-if="headline.noHours"> {{ headline.noHours }} instructor{{ headline.noHours === 1 ? ' has' : 's have' }} no hours set and {{ headline.noHours === 1 ? 'isn’t' : 'aren’t' }} counted.</template>
+          </p>
+        </template>
+      </section>
+
       <!-- Summary -->
       <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <div class="card p-5"><p class="text-sm text-gray-500">Lessons in range</p><p class="text-3xl font-bold mt-1">{{ data.jobs.length }}</p>
@@ -134,6 +155,7 @@ import { computed, onMounted, ref } from 'vue'
 import { loadPlanData, zoneLabel, type PlanData } from '@/utils/planData'
 import { DEFAULT_ROUTING, blocksOn, canAdd, etDayMinutes, withinHours, type Job } from '@/utils/routing'
 import { addDays, todayET } from '@/utils/format'
+import { dayText } from '@/utils/availability'
 
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
 const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -186,6 +208,39 @@ const breakdown = computed(() => ({
   full: waitingInfo.value.filter((w) => w.kind === 'full').length,
   ready: waitingInfo.value.filter((w) => w.kind === 'ready').length,
 }))
+
+// ---- The one-line answer: how many instructors do the booked lessons need? ------------------
+const DOW_NAME = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const headline = computed(() => {
+  const d = data.value
+  const prod = Math.max(15, prodMinutes.value || 40)
+  const empty = { needed: 0, team: 0, hire: 0, gaps: 0, when: '', peakLessons: 0, noHours: 0 }
+  if (!d) return empty
+  const per = new Map<string, { minutes: number; lessons: number; date: string; h: number }>()
+  for (const j of d.jobs) {
+    const a = etDayMinutes(j.start), b = etDayMinutes(j.end)
+    if (b.minutes <= a.minutes) continue
+    for (let h = Math.floor(a.minutes / 60); h <= Math.floor((b.minutes - 1) / 60); h++) {
+      const overlap = Math.min(b.minutes, (h + 1) * 60) - Math.max(a.minutes, h * 60)
+      if (overlap <= 0) continue
+      const k = `${j.date}|${h}`
+      const cur = per.get(k) ?? { minutes: 0, lessons: 0, date: j.date, h }
+      cur.minutes += overlap; cur.lessons++
+      per.set(k, cur)
+    }
+  }
+  let needed = 0, peak: { date: string; h: number; lessons: number } | null = null, gaps = 0
+  for (const v of per.values()) {
+    const n = Math.ceil(v.minutes / prod - 1e-9)
+    if (n > needed) { needed = n; peak = { date: v.date, h: v.h, lessons: v.lessons } }
+    const have = d.workers.filter((w) => blocksOn(w, v.date, dowOf(v.date)).reduce((sum, x) => sum + Math.max(0, Math.min(x.end, (v.h + 1) * 60) - Math.max(x.start, v.h * 60)), 0) >= 30).length
+    if (n > have) gaps++
+  }
+  const withHours = d.workers.filter((w) => (w.hours?.length ?? 0) > 0 || (w.dated?.size ?? 0) > 0)
+  const team = withHours.length
+  const when = peak ? `${DOW_NAME[dowOf(peak.date)]} ${dayText(peak.date)}, ${hourLabel(peak.h)}` : ''
+  return { needed, team, hire: Math.max(0, needed - team), gaps, when, peakLessons: peak?.lessons ?? 0, noHours: d.workers.length - team }
+})
 
 // ---- Heat map -------------------------------------------------------------------
 const hourList = computed(() => {
