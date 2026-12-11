@@ -23,6 +23,7 @@
                 <p v-if="b.time_pending" class="font-semibold">{{ fmtDate(b.window_start) }} · {{ fmtTime(b.window_start) }} – {{ fmtTime(b.window_end) }}</p>
                 <p v-if="b.time_pending" class="text-sm text-primary">Exact start time coming soon: it will be somewhere in this window.</p>
                 <p v-else class="font-semibold">{{ fmtDateTime(b.scheduled_start) }}</p>
+                <p v-if="!b.time_pending && b.status === 'pending'" class="text-sm text-yellow-700">Requested, not guaranteed until we confirm the month’s schedule and your instructor.</p>
                 <p class="text-sm text-gray-600">{{ b.swimmer?.nickname }} · {{ b.address?.label }}, {{ b.address?.city }}</p>
                 <p class="text-sm text-gray-600">{{ b.instructor_id ? `with ${instructors[b.instructor_id] ?? 'your instructor'}` : 'Instructor to be assigned' }}</p>
               </div>

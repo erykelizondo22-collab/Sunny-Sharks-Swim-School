@@ -32,6 +32,7 @@
                 <router-link to="/owner/lessons" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Lessons</router-link>
                 <router-link to="/owner/routes" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Routes &amp; Scheduling</router-link>
                 <router-link to="/owner/availability" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Instructor Availability</router-link>
+ <router-link to="/owner/pools" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Pools &amp; Hiring</router-link>
                 <router-link to="/owner/capacity" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Hiring &amp; Capacity</router-link>
                 <router-link to="/owner/payroll" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Payroll</router-link>
                 <router-link to="/owner/payouts" class="block px-4 py-2 text-sm text-text hover:bg-gray-50" @click="showUserMenu = false">Revenue &amp; Margin</router-link>

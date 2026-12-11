@@ -52,6 +52,7 @@ const OwnerMediaManager = () => import('@/views/owner/MediaManagerView.vue')
 const OwnerLessons = () => import('@/views/owner/LessonsView.vue')
 const OwnerAvailability = () => import('@/views/owner/AvailabilityView.vue')
 const OwnerCapacity = () => import('@/views/owner/CapacityView.vue')
+const OwnerPools = () => import('@/views/owner/PoolsView.vue')
 const OwnerRoutes = () => import('@/views/owner/RoutesView.vue')
 const OwnerPayroll = () => import('@/views/owner/PayrollView.vue')
 const OwnerPayouts = () => import('@/views/owner/PayoutsView.vue')
@@ -140,6 +141,7 @@ const routes = [
       { path: 'routes', component: OwnerRoutes, name: 'owner-routes' },
       { path: 'availability', component: OwnerAvailability, name: 'owner-availability' },
       { path: 'capacity', component: OwnerCapacity, name: 'owner-capacity' },
+      { path: 'pools', component: OwnerPools, name: 'owner-pools' },
       { path: 'dispatch', redirect: '/owner/routes' },
       { path: 'groups', component: OwnerGroups, name: 'owner-groups' },
       { path: 'payroll', component: OwnerPayroll, name: 'owner-payroll' },

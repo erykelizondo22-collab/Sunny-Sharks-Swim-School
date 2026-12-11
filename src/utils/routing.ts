@@ -66,10 +66,14 @@ export interface Worker {
   approvedMonths?: Set<string>
   /** Dates the instructor sent: YYYY-MM-DD -> blocks (minutes after midnight). Used for approved months. */
   dated?: Map<string, { start: number; end: number }[]>
+  /** Legal limits / break rule (see utils/rules.ts) */
+  rules?: WorkRules
   rateCents: number        // hourly
   mileCents: number        // per mile
   maxDaily: number
 }
+
+import type { WorkRules } from '@/utils/rules'
 
 export interface Leg { minutes: number; miles: number }
 
@@ -194,6 +198,23 @@ export function evaluateDay(jobs: Job[], w: Pick<Worker, 'rateCents' | 'mileCent
   }
 }
 
+/** Does a day's lessons break a legal limit or the break rule? Returns the reason, or null. `ordered` is sorted by start. */
+export function breakProblem(ordered: Job[], r: WorkRules): string | null {
+  if (r.maxDailyTeachMinutes !== undefined) {
+    const teach = ordered.reduce((a, j) => a + (j.end - j.start) / MIN, 0)
+    if (teach > r.maxDailyTeachMinutes) return `would be over ${r.maxDailyTeachMinutes / 60} teaching hours that day (their age limit)`
+  }
+  if (r.latestEndMin !== undefined && ordered.some((j) => etDayMinutes(j.end).minutes > r.latestEndMin!)) return 'can’t work that late (their age limit)'
+  if (r.breakAfterMinutes !== undefined && r.breakMinutes !== undefined) {
+    let runStart = ordered[0]?.start ?? 0
+    for (let k = 0; k < ordered.length; k++) {
+      if (k > 0 && ordered[k].start - ordered[k - 1].end >= r.breakMinutes * MIN) runStart = ordered[k].start   // a long enough gap is a break
+      if (ordered[k].end - runStart > r.breakAfterMinutes * MIN) return `would work over ${r.breakAfterMinutes / 60} hours without a ${r.breakMinutes}-minute break`
+    }
+  }
+  return null
+}
+
 /** Can this job be added to the instructor's existing jobs for that day? */
 export function canAdd(existing: Job[], job: Job, w: Worker, zones: Map<string, ZoneGeo>, cfg: RoutingConfig): { ok: boolean; reason?: string } {
   if (!withinHours(w, job.start, job.end)) return { ok: false, reason: 'is not scheduled to work then' }
@@ -207,6 +228,8 @@ export function canAdd(existing: Job[], job: Job, w: Worker, zones: Map<string, 
   }
   if (i > 0) { const r = check(ordered[i - 1], job); if (r) return { ok: false, reason: r } }
   if (i < ordered.length - 1) { const r = check(job, ordered[i + 1]); if (r) return { ok: false, reason: r } }
+  const rule = w.rules && breakProblem(ordered, w.rules)
+  if (rule) return { ok: false, reason: rule }
   return { ok: true }
 }
 
@@ -510,9 +533,9 @@ export function mapsRouteUrl(addresses: string[]): string | null {
  * Honors drive time plus the short buffer between homes (none at the same address) and the daily maximum, but ignores weekly hours
  * (it answers "how many people do the lessons need?", not "who is scheduled?"). Returns one lesson list per instructor.
  */
-export function minInstructorsForDay(jobs: Job[], zones: Map<string, ZoneGeo>, cfg: RoutingConfig, maxDaily: number): Job[][] {
+export function minInstructorsForDay(jobs: Job[], zones: Map<string, ZoneGeo>, cfg: RoutingConfig, maxDaily: number, rules?: WorkRules): Job[][] {
   const lanes: Job[][] = []
-  const probe: Worker = { id: 'virtual', name: 'virtual', rateCents: 0, mileCents: 0, maxDaily }
+  const probe: Worker = { id: 'virtual', name: 'virtual', rateCents: 0, mileCents: 0, maxDaily, rules }
   // Lessons with a set time first; lessons that have a client window then bend around them
   const sorted = [...jobs].sort((a, b) => Number(isFlexible(a)) - Number(isFlexible(b)) || a.start - b.start || a.end - b.end)
   for (const job of sorted) {

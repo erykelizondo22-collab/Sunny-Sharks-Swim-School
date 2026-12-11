@@ -152,6 +152,7 @@
 import BufferSetting from '@/components/BufferSetting.vue'
 import { computed, onMounted, ref } from 'vue'
 import { loadPlanData, zoneLabel, type PlanData } from '@/utils/planData'
+import { workRules } from '@/utils/rules'
 import { DEFAULT_ROUTING, bestPlacement, blocksOn, etDayMinutes, minInstructorsForDay, withinHours, type Job } from '@/utils/routing'
 import { addDays, todayET } from '@/utils/format'
 import { dayText } from '@/utils/availability'
@@ -179,7 +180,7 @@ const lanesByDate = computed(() => {
   const byDate = new Map<string, Job[]>()
   for (const j of d.jobs) (byDate.get(j.date) ?? byDate.set(j.date, []).get(j.date)!).push(j)
   for (const [date, jobs] of byDate) {
-    const lanes = minInstructorsForDay(jobs, d.zones, { ...DEFAULT_ROUTING, changeoverMinutes: d.bufferMinutes, startGridMinutes: d.startGridMinutes }, maxDaily)
+    const lanes = minInstructorsForDay(jobs, d.zones, { ...DEFAULT_ROUTING, changeoverMinutes: d.bufferMinutes, startGridMinutes: d.startGridMinutes }, maxDaily, workRules('adult', d.breakRule))
     const byHour = new Map<number, { lanes: number; lessons: number }>()
     lanes.forEach((lane) => {
       const hours = new Set<number>()

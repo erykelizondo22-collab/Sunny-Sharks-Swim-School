@@ -223,6 +223,7 @@
 <script setup lang="ts">
 import BufferSetting from '@/components/BufferSetting.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { supabase } from '@/utils/supabase'
 import DayRoute from '@/components/DayRoute.vue'
 import { loadGoogleLegs } from '@/utils/googleLegs'
@@ -233,8 +234,11 @@ import { addDays, etToIso, fmtDateTime, fmtTime, label, money, statusBadge, toda
 const TABS = [{ id: 'assign', label: 'Assign lessons' }, { id: 'days', label: 'Day routes' }, { id: 'slots', label: 'Open slots to fill' }] as const
 const SLOT_LIMIT = 60
 
-const from = ref(todayET())
-const to = ref(addDays(todayET(), 7))
+const route = useRoute()
+const qFrom = typeof route.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(route.query.from) ? route.query.from : ''
+const qTo = typeof route.query.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(route.query.to) ? route.query.to : ''
+const from = ref(qFrom || todayET())
+const to = ref(qTo || addDays(from.value, 7))
 const data = ref<PlanData | null>(null)
 const loading = ref(true)
 const error = ref('')

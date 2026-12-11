@@ -1,6 +1,7 @@
 // Loads lessons, instructors and zones for route planning and turns them into the shapes routing.ts needs.
 import { supabase } from '@/utils/supabase'
 import { addDays, dateET, etToIso, titleCase } from '@/utils/format'
+import { workRules, DEFAULT_BREAK_RULE, type AgeGroup, type BreakRule } from '@/utils/rules'
 import { DEFAULT_ROUTING, evaluateDay, type DayStats, type HoursBlock, type Job, type PlannedLeg, type RoutingConfig, type Worker, type ZoneGeo } from '@/utils/routing'
 
 export interface PlanJob extends Job {
@@ -22,6 +23,8 @@ export interface PlanData {
   bufferMinutes: number
   /** Lessons placed by the planner start on multiples of this many minutes (5 or 10) */
   startGridMinutes: number
+  /** Owner's optional break rule (legal minimums by age apply regardless) */
+  breakRule: BreakRule
 }
 
 /** '09:30:00' -> 570 */
@@ -39,13 +42,13 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
       .gte('scheduled_start', etToIso(from, '00:00'))
       .lt('scheduled_start', etToIso(addDays(to, 1), '00:00'))
       .order('scheduled_start'),
-    supabase.from('instructor_profiles').select('id, hourly_rate_cents, mileage_rate_cents_per_mile, max_daily_lessons, profiles(full_name)').eq('is_active', true),
+    supabase.from('instructor_profiles').select('id, hourly_rate_cents, mileage_rate_cents_per_mile, max_daily_lessons, age_group, profiles(full_name)').eq('is_active', true),
     supabase.from('zones').select('id, display_name, lat, lng, is_active, drive_time_minutes_to'),
     supabase.from('packages').select('id, price_cents, lesson_count'),
     supabase.from('instructor_availability').select('instructor_id, weekday, start_time, end_time'),
     supabase.from('instructor_availability_months').select('instructor_id, month').eq('status', 'approved'),
     supabase.from('instructor_availability_dates').select('instructor_id, work_date, start_time, end_time').gte('work_date', from).lte('work_date', to),
-    supabase.from('app_settings').select('key, value').in('key', ['buffer_minutes', 'start_grid_minutes']),
+    supabase.from('app_settings').select('key, value').in('key', ['buffer_minutes', 'start_grid_minutes', 'break_rule']),
   ])
   const err = b.error ?? i.error ?? z.error ?? p.error ?? av.error ?? am.error ?? ad.error
   if (err) throw err
@@ -70,7 +73,10 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
     const m = datedBy.get(x.instructor_id) ?? datedBy.set(x.instructor_id, new Map()).get(x.instructor_id)!
     ;(m.get(x.work_date) ?? m.set(x.work_date, []).get(x.work_date)!).push({ start: hhmmToMin(x.start_time), end: hhmmToMin(x.end_time) })
   }
+  const brRaw = ((st.data ?? []) as any[]).find((r) => r.key === 'break_rule')?.value
+  const breakRule: BreakRule = brRaw && typeof brRaw === 'object' ? { enabled: !!brRaw.enabled, after_minutes: Number(brRaw.after_minutes) || 240, minutes: Number(brRaw.minutes) || 30 } : DEFAULT_BREAK_RULE
   const workers: Worker[] = ((i.data ?? []) as any[]).map((x) => ({
+    rules: workRules((x.age_group ?? 'adult') as AgeGroup, breakRule),
     id: x.id, name: x.profiles?.full_name ?? 'Unnamed', hours: hoursBy.get(x.id) ?? [], approvedMonths: monthsBy.get(x.id) ?? new Set<string>(), dated: datedBy.get(x.id) ?? new Map(), rateCents: x.hourly_rate_cents,
     mileCents: x.mileage_rate_cents_per_mile ?? 0, maxDaily: x.max_daily_lessons ?? 6,
   }))
@@ -95,7 +101,7 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
   const bufferRaw = setting('buffer_minutes'), gridRaw = setting('start_grid_minutes')
   const bufferMinutes = Number.isFinite(bufferRaw) ? bufferRaw : DEFAULT_ROUTING.changeoverMinutes
   const startGridMinutes = gridRaw === 10 ? 10 : 5
-  return { zones, zoneNames, zoneActive, workers, jobs, bufferMinutes, startGridMinutes }
+  return { zones, zoneNames, zoneActive, workers, jobs, bufferMinutes, startGridMinutes, breakRule }
 }
 
 export interface PlanSummary {

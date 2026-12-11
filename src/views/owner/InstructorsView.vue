@@ -83,7 +83,15 @@
               <div><label class="label" :for="`hr-${r.id}`">Hourly pay ($)</label><input :id="`hr-${r.id}`" v-model.number="r.hourly" type="number" min="0" step="0.5" class="input" /></div>
               <div><label class="label" :for="`mr-${r.id}`">Mileage ($/mile)</label><input :id="`mr-${r.id}`" v-model.number="r.mileage" type="number" min="0" step="0.01" class="input" /></div>
               <div><label class="label" :for="`md-${r.id}`">Max lessons / day</label><input :id="`md-${r.id}`" v-model.number="r.max_daily_lessons" type="number" min="1" class="input" /></div>
+              <div>
+                <label class="label" :for="`ag-${r.id}`">Age group</label>
+                <select :id="`ag-${r.id}`" v-model="r.age_group" class="input"><option v-for="(l, k) in AGE_LABEL" :key="k" :value="k">{{ l }}</option></select>
+              </div>
             </div>
+            <p v-if="r.age_group !== 'adult'" class="text-xs text-yellow-800 bg-yellow-50 rounded p-2">
+              <template v-if="r.age_group === 'under_16'">Under 16: the planner limits them to 3 teaching hours a day, nothing ending after 7 PM, and a 30-minute break after 4 hours (Florida child labor law). Also check weekly hours and school-day rules.</template>
+              <template v-else>16–17: up to 8 hours a day; the 30-minute break applies on days of 8+ hours. If they’re in school, set their weekly hours to start after school ends: minors generally can’t work during school hours.</template>
+            </p>
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label class="label" :for="`wt-${r.id}`">Paid as</label>
@@ -154,6 +162,7 @@ import { uploadSiteImage, removeSiteImage } from '@/utils/media'
 import { useAuthStore } from '@/stores/auth'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { ownerManageUser } from '@/utils/supabase'
+import { AGE_LABEL, type AgeGroup } from '@/utils/rules'
 import { label, daysUntil, fmtDate } from '@/utils/format'
 
 const store = useSiteConfigStore()
@@ -161,7 +170,7 @@ const auth = useAuthStore()
 
 interface Row {
   id: string; name: string; email: string; originalEmail: string; phone: string; worker_type: string; zelle_contact: string; tax_override: string; bio: string; public_title: string; specialties_text: string
-  hours: Record<number, { start: string; end: string }[]>; max_daily_lessons: number; hourly: number; mileage: number
+  hours: Record<number, { start: string; end: string }[]>; max_daily_lessons: number; age_group: AgeGroup; hourly: number; mileage: number
   is_active: boolean; show_on_site: boolean; photo_path: string | null
 }
 const rows = ref<Row[]>([])
@@ -212,7 +221,7 @@ async function load() {
     id: p.id, name: p.profiles?.full_name ?? '', email: p.profiles?.email ?? '', originalEmail: p.profiles?.email ?? '', phone: p.profiles?.phone ?? '',
     worker_type: p.worker_type ?? 'contractor', zelle_contact: p.zelle_contact ?? '', tax_override: p.income_tax_override_pct == null ? '' : String(p.income_tax_override_pct),
     bio: p.bio ?? '', public_title: p.public_title ?? '', specialties_text: (p.specialties ?? []).join(', '),
-    hours: hoursFor(p.id, av ?? []), max_daily_lessons: p.max_daily_lessons,
+    hours: hoursFor(p.id, av ?? []), max_daily_lessons: p.max_daily_lessons, age_group: (p.age_group ?? 'adult') as AgeGroup,
     hourly: p.hourly_rate_cents / 100, mileage: (p.mileage_rate_cents_per_mile ?? 0) / 100,
     is_active: p.is_active, show_on_site: !!p.show_on_site, photo_path: p.photo_path ?? null,
   }))
@@ -253,6 +262,7 @@ async function save(r: Row) {
     public_title: r.public_title.trim() || null,
     specialties: r.specialties_text.split(',').map((s) => s.trim()).filter(Boolean),
     max_daily_lessons: Math.max(1, Math.round(r.max_daily_lessons || 1)),
+    age_group: r.age_group,
     hourly_rate_cents: Math.max(0, Math.round((r.hourly || 0) * 100)),
     mileage_rate_cents_per_mile: Math.max(0, Math.round((r.mileage || 0) * 100)),
     is_active: r.is_active,
