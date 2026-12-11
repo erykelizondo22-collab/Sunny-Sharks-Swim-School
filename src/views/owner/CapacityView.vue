@@ -11,6 +11,8 @@
       </div>
     </div>
 
+    <BufferSetting @saved="load()" />
+
     <p v-if="error" class="text-red-600 mb-4" role="alert">{{ error }}</p>
     <p v-if="loading" class="text-gray-500">Loading…</p>
 
@@ -73,7 +75,7 @@
           <label class="label" for="c-mode">Plan for</label>
           <select id="c-mode" v-model="mode" class="input"><option value="peak">The busiest day of each weekday</option><option value="avg">A typical day (average)</option></select>
         </div>
-        <p class="text-xs text-gray-500 max-w-xl pb-2">Every lesson is 30 minutes. To count instructors, lessons are packed onto as few people as possible, leaving the drive time plus a 5-minute buffer between homes. Lessons at the same address (like siblings) run back to back.</p>
+        <p class="text-xs text-gray-500 max-w-xl pb-2">Every lesson is 30 minutes. To count instructors, lessons are packed onto as few people as possible, leaving the drive time plus your buffer between homes. Lessons at the same address (like siblings) run back to back.</p>
       </div>
 
       <!-- Heat map -->
@@ -147,6 +149,7 @@
 </template>
 
 <script setup lang="ts">
+import BufferSetting from '@/components/BufferSetting.vue'
 import { computed, onMounted, ref } from 'vue'
 import { loadPlanData, zoneLabel, type PlanData } from '@/utils/planData'
 import { DEFAULT_ROUTING, blocksOn, canAdd, etDayMinutes, minInstructorsForDay, withinHours, type Job } from '@/utils/routing'
@@ -176,7 +179,7 @@ const lanesByDate = computed(() => {
   const byDate = new Map<string, Job[]>()
   for (const j of d.jobs) (byDate.get(j.date) ?? byDate.set(j.date, []).get(j.date)!).push(j)
   for (const [date, jobs] of byDate) {
-    const lanes = minInstructorsForDay(jobs, d.zones, DEFAULT_ROUTING, maxDaily)
+    const lanes = minInstructorsForDay(jobs, d.zones, { ...DEFAULT_ROUTING, changeoverMinutes: d.bufferMinutes }, maxDaily)
     const byHour = new Map<number, { lanes: number; lessons: number }>()
     lanes.forEach((lane) => {
       const hours = new Set<number>()

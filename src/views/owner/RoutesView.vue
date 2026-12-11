@@ -40,6 +40,8 @@
       </div>
 
       <!-- Settings -->
+      <BufferSetting @saved="onBuffer" />
+
       <details class="card mb-6">
         <summary class="cursor-pointer px-5 py-3 font-medium">Planner settings</summary>
         <div class="p-5 grid sm:grid-cols-2 lg:grid-cols-3 gap-5 border-t border-gray-100">
@@ -60,7 +62,6 @@
           </div>
           <div><label class="label" for="s-mph">Average driving speed (mph)</label><input id="s-mph" v-model.number="cfg.avgMph" type="number" min="10" max="70" class="input" /></div>
           <div><label class="label" for="s-intra">Drive within a zone (minutes)</label><input id="s-intra" v-model.number="cfg.intraZoneMinutes" type="number" min="1" max="60" class="input" /></div>
-          <div><label class="label" for="s-chg">Buffer added to each drive (min)</label><input id="s-chg" v-model.number="cfg.changeoverMinutes" type="number" min="0" max="30" class="input" /></div>
         </div>
       </details>
 
@@ -210,6 +211,7 @@
 </template>
 
 <script setup lang="ts">
+import BufferSetting from '@/components/BufferSetting.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { supabase } from '@/utils/supabase'
 import DayRoute from '@/components/DayRoute.vue'
@@ -230,6 +232,7 @@ const notice = ref('')
 const tab = ref<(typeof TABS)[number]['id']>('assign')
 const priority = ref(50)
 const cfg = reactive({ ...DEFAULT_ROUTING })
+function onBuffer(n: number) { cfg.changeoverMinutes = n; suggested.value = false; proposals.value = []; notice.value = `Buffer set to ${n} minute${n === 1 ? '' : 's'}. Run “Suggest the best assignments” again to use it.` }
 const useGoogle = ref(true)
 const mapsStatus = ref('')
 const mapsOk = ref(false)
@@ -422,6 +425,7 @@ async function load(showSpinner = true) {
   error.value = showSpinner ? '' : error.value
   try {
     data.value = await loadPlanData(from.value, to.value)
+    cfg.changeoverMinutes = data.value.bufferMinutes
     suggested.value = false; proposals.value = []
     await applyGoogle()
   } catch (e: any) { error.value = e?.message ?? 'Could not load lessons' } finally { loading.value = false }

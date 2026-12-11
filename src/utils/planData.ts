@@ -18,6 +18,8 @@ export interface PlanData {
   zoneActive: Record<string, boolean>
   workers: Worker[]
   jobs: PlanJob[]
+  /** Buffer added to each drive between lessons (owner setting) */
+  bufferMinutes: number
 }
 
 /** '09:30:00' -> 570 */
@@ -27,7 +29,7 @@ export const zoneLabel = (d: PlanData, id: string) => d.zoneNames[id] ?? titleCa
 
 /** Pending/confirmed lessons from `from` to `to` (inclusive, Eastern dates) plus everything needed to plan them. */
 export async function loadPlanData(from: string, to: string, statuses: string[] = ['pending', 'confirmed']): Promise<PlanData> {
-  const [b, i, z, p, av, am, ad] = await Promise.all([
+  const [b, i, z, p, av, am, ad, st] = await Promise.all([
 
     supabase.from('bookings')
       .select('id, status, zone_id, instructor_id, address_id, package_id, credit_id, credit:client_credits(instructor_id), scheduled_start, scheduled_end, swimmer:swimmers(nickname), client:profiles!bookings_client_id_fkey(full_name), address:client_addresses(address_line1, city, zip_code, lat, lng)')
@@ -41,6 +43,7 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
     supabase.from('instructor_availability').select('instructor_id, weekday, start_time, end_time'),
     supabase.from('instructor_availability_months').select('instructor_id, month').eq('status', 'approved'),
     supabase.from('instructor_availability_dates').select('instructor_id, work_date, start_time, end_time').gte('work_date', from).lte('work_date', to),
+    supabase.from('app_settings').select('value').eq('key', 'buffer_minutes').maybeSingle(),
   ])
   const err = b.error ?? i.error ?? z.error ?? p.error ?? av.error ?? am.error ?? ad.error
   if (err) throw err
@@ -84,7 +87,9 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
   const firstByCredit = new Map<string, string>()
   for (const j of [...jobs].sort((a, b) => a.start - b.start)) if (j.creditId && j.instructorId && !firstByCredit.has(j.creditId)) firstByCredit.set(j.creditId, j.instructorId)
   for (const j of jobs) if (!j.stickyWorkerId && j.creditId) j.stickyWorkerId = firstByCredit.get(j.creditId) ?? null
-  return { zones, zoneNames, zoneActive, workers, jobs }
+  const bufferRaw = Number((st.data as any)?.value)
+  const bufferMinutes = Number.isFinite(bufferRaw) ? bufferRaw : DEFAULT_ROUTING.changeoverMinutes
+  return { zones, zoneNames, zoneActive, workers, jobs, bufferMinutes }
 }
 
 export interface PlanSummary {

@@ -6,6 +6,8 @@
         <p class="text-gray-600">Weekly hours, pay rates, credentials, and what appears on the public site. Every instructor teaches in every zone; their hours decide when they can be booked.</p>
       </div>
     </div>
+    <BufferSetting />
+
     <p v-if="error" class="text-red-600 mb-4" role="alert">{{ error }}</p>
 
     <!-- Add an instructor -->
@@ -145,6 +147,7 @@
 </template>
 
 <script setup lang="ts">
+import BufferSetting from '@/components/BufferSetting.vue'
 import { onMounted, reactive, ref } from 'vue'
 import { supabase } from '@/utils/supabase'
 import { uploadSiteImage, removeSiteImage } from '@/utils/media'
