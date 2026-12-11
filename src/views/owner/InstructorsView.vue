@@ -80,8 +80,15 @@
 
           <div class="space-y-4">
             <div class="grid grid-cols-2 gap-3">
-              <div><label class="label" :for="`hr-${r.id}`">Hourly pay ($)</label><input :id="`hr-${r.id}`" v-model.number="r.hourly" type="number" min="0" step="0.5" class="input" /></div>
-              <div><label class="label" :for="`mr-${r.id}`">Mileage ($/mile)</label><input :id="`mr-${r.id}`" v-model.number="r.mileage" type="number" min="0" step="0.01" class="input" /></div>
+              <div>
+                <label class="label" :for="`pl-${r.id}`">Pay level</label>
+                <select :id="`pl-${r.id}`" v-model="r.pay_level_id" class="input" @change="pickLevel(r)">
+                  <option value="">Custom rate</option>
+                  <option v-for="l in levels" :key="l.id" :value="l.id">{{ l.name }} — ${{ (l.hourly_rate_cents / 100).toFixed(2) }}/hr</option>
+                </select>
+              </div>
+              <div><label class="label" :for="`hr-${r.id}`">Hourly pay ($) — all working time</label><input :id="`hr-${r.id}`" v-model.number="r.hourly" type="number" min="0" step="0.5" class="input" :readonly="!!r.pay_level_id" /></div>
+              <div><label class="label" :for="`mr-${r.id}`">Mileage ($/mile, optional extra)</label><input :id="`mr-${r.id}`" v-model.number="r.mileage" type="number" min="0" step="0.01" class="input" /></div>
               <div><label class="label" :for="`md-${r.id}`">Max lessons / day</label><input :id="`md-${r.id}`" v-model.number="r.max_daily_lessons" type="number" min="1" class="input" /></div>
               <div>
                 <label class="label" :for="`ag-${r.id}`">Age group</label>
@@ -95,7 +102,7 @@
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label class="label" :for="`wt-${r.id}`">Paid as</label>
-                <select :id="`wt-${r.id}`" v-model="r.worker_type" class="input"><option value="contractor">Independent contractor (1099)</option><option value="employee">Employee (W-2)</option></select>
+                <select :id="`wt-${r.id}`" v-model="r.worker_type" class="input"><option value="employee">Employee (W-2)</option><option v-if="r.worker_type === 'contractor'" value="contractor">Independent contractor (1099, old)</option></select>
               </div>
               <div><label class="label" :for="`zl-${r.id}`">Zelle email / phone</label><input :id="`zl-${r.id}`" v-model="r.zelle_contact" class="input" placeholder="Where you send their pay" /></div>
               <div class="col-span-2">
@@ -169,11 +176,16 @@ const store = useSiteConfigStore()
 const auth = useAuthStore()
 
 interface Row {
-  id: string; name: string; email: string; originalEmail: string; phone: string; worker_type: string; zelle_contact: string; tax_override: string; bio: string; public_title: string; specialties_text: string
+  id: string; name: string; email: string; originalEmail: string; phone: string; worker_type: string; pay_level_id: string; zelle_contact: string; tax_override: string; bio: string; public_title: string; specialties_text: string
   hours: Record<number, { start: string; end: string }[]>; max_daily_lessons: number; age_group: AgeGroup; hourly: number; mileage: number
   is_active: boolean; show_on_site: boolean; photo_path: string | null
 }
 const rows = ref<Row[]>([])
+const levels = ref<{ id: string; name: string; hourly_rate_cents: number }[]>([])
+function pickLevel(r: Row) {
+  const l = levels.value.find((x) => x.id === r.pay_level_id)
+  if (l) r.hourly = l.hourly_rate_cents / 100
+}
 const creds = ref<Record<string, any[]>>({})
 const loading = ref(true)
 const busy = ref('')
@@ -211,15 +223,17 @@ function copyMonday(r: Row) {
 }
 
 async function load() {
-  const [{ data, error: err }, { data: cs }, { data: av }] = await Promise.all([
+  const [{ data, error: err }, { data: cs }, { data: av }, { data: lv }] = await Promise.all([
     supabase.from('instructor_profiles').select('*, profiles(full_name, email, phone)').order('hire_date'),
     supabase.from('instructor_credentials').select('*').order('expiry_date'),
     supabase.from('instructor_availability').select('instructor_id, weekday, start_time, end_time').order('start_time'),
+    supabase.from('pay_levels').select('id, name, hourly_rate_cents').order('sort_order').order('hourly_rate_cents'),
   ])
+  levels.value = lv ?? []
   if (err) { error.value = err.message; loading.value = false; return }
   rows.value = (data ?? []).map((p: any) => ({
     id: p.id, name: p.profiles?.full_name ?? '', email: p.profiles?.email ?? '', originalEmail: p.profiles?.email ?? '', phone: p.profiles?.phone ?? '',
-    worker_type: p.worker_type ?? 'contractor', zelle_contact: p.zelle_contact ?? '', tax_override: p.income_tax_override_pct == null ? '' : String(p.income_tax_override_pct),
+    worker_type: p.worker_type ?? 'employee', pay_level_id: p.pay_level_id ?? '', zelle_contact: p.zelle_contact ?? '', tax_override: p.income_tax_override_pct == null ? '' : String(p.income_tax_override_pct),
     bio: p.bio ?? '', public_title: p.public_title ?? '', specialties_text: (p.specialties ?? []).join(', '),
     hours: hoursFor(p.id, av ?? []), max_daily_lessons: p.max_daily_lessons, age_group: (p.age_group ?? 'adult') as AgeGroup,
     hourly: p.hourly_rate_cents / 100, mileage: (p.mileage_rate_cents_per_mile ?? 0) / 100,
@@ -263,6 +277,7 @@ async function save(r: Row) {
     specialties: r.specialties_text.split(',').map((s) => s.trim()).filter(Boolean),
     max_daily_lessons: Math.max(1, Math.round(r.max_daily_lessons || 1)),
     age_group: r.age_group,
+    pay_level_id: r.pay_level_id || null,
     hourly_rate_cents: Math.max(0, Math.round((r.hourly || 0) * 100)),
     mileage_rate_cents_per_mile: Math.max(0, Math.round((r.mileage || 0) * 100)),
     is_active: r.is_active,

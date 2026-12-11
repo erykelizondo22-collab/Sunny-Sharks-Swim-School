@@ -125,3 +125,11 @@ The Routes page uses real driving times from Google when the Supabase secret `GO
 - **Pools & Hiring** (`/owner/pools`): per zone and month, lessons requested at each time, instructors needed (the busiest time), how full instructor time is, and the instructor time that would sit empty. "Build schedule" opens the Routes planner for that month.
 - **Break rule and legal limits** (`src/utils/rules.ts`): each instructor has an age group. Under 16: 3 teaching hours a day, nothing ending after 7 PM, 30-minute break after 4 hours. 16-17: 8 hours a day. 18+: none. Your own optional break rule (after N minutes, M minutes) applies to everyone and is built into the generated slots. Based on Fla. Stat. 450.081 and federal DOL rules (a break under 30 minutes is paid; 30+ can be unpaid if fully off duty). Not legal advice: confirm with your state labor office or a payroll adviser. If instructors are employees, travel between jobs and waiting time may be paid work time; payroll currently pays teaching minutes only.
 - The planner enforces age limits and the break rule when assigning. Manual edits on the Lessons page do not check them.
+
+## Employee pay levels and paid working time (migration 19)
+
+- Everyone is paid as an employee (W-2). Pay levels live in Payroll → Settings; choose one per instructor on the Instructors page and their hourly rate follows it. Rates can't go below the minimum wage setting (default $15).
+- Pay = hourly rate × (lesson minutes + paid gap before the lesson). A gap between two lessons the same day is paid unless it is at least "Unpaid break at" minutes (default 30). Mileage is off by default (rate 0).
+- Pay is fixed when a lesson is logged, so changing a rate never rewrites past pay.
+- Payroll flags weeks over the overtime threshold (default 40 hours) and weeks averaging under minimum wage. Overtime is flagged, not calculated; adjust by hand.
+- The planner counts paid driving/waiting as wage cost. Not legal advice; confirm with a payroll advisor.

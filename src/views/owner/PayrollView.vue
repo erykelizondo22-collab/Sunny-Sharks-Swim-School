@@ -38,6 +38,10 @@
               </div>
             </div>
 
+            <ul v-if="warningsFor(r).length" class="mt-3 space-y-1 text-sm">
+              <li v-for="w in warningsFor(r)" :key="w" class="text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">⚠ {{ w }}</li>
+            </ul>
+
             <template v-if="r.est && (r.lessons.length || r.adjustments.length)">
               <dl class="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
                 <div><dt class="text-gray-500">Lesson pay</dt><dd class="font-semibold">{{ money(r.wages) }}</dd></div>
@@ -173,6 +177,33 @@
           </div>
 
           <div class="card p-6 space-y-4">
+            <h2 class="font-semibold text-lg">Pay levels (by experience)</h2>
+            <p class="text-sm text-gray-600">Pick a level on each instructor and their hourly pay follows it. Changing a level’s rate updates everyone on it from then on; lessons already logged keep the pay they were logged with. Every rate must be at least the minimum wage below.</p>
+            <div v-for="l in levels" :key="l.id" class="flex flex-wrap items-end gap-3">
+              <div class="flex-1 min-w-[10rem]"><label class="label" :for="`lv-n-${l.id}`">Level name</label><input :id="`lv-n-${l.id}`" v-model="l.name" class="input" /></div>
+              <div><label class="label" :for="`lv-r-${l.id}`">Hourly pay ($)</label><input :id="`lv-r-${l.id}`" v-model.number="l.dollars" type="number" min="0" step="0.25" class="input w-32" /></div>
+              <button type="button" class="btn-outline px-4 py-3" @click="saveLevel(l)">Save</button>
+              <button type="button" class="btn-ghost px-4 py-3" @click="deleteLevel(l)">Remove</button>
+            </div>
+            <div class="flex flex-wrap items-end gap-3 pt-2 border-t border-gray-100">
+              <div class="flex-1 min-w-[10rem]"><label class="label" for="lv-new-n">New level</label><input id="lv-new-n" v-model="newLevel.name" class="input" placeholder="e.g. 1 year experience" /></div>
+              <div><label class="label" for="lv-new-r">Hourly pay ($)</label><input id="lv-new-r" v-model.number="newLevel.dollars" type="number" min="0" step="0.25" class="input w-32" /></div>
+              <button type="button" class="btn-primary px-4 py-3" @click="addLevel">Add level</button>
+            </div>
+          </div>
+
+          <div class="card p-6 space-y-4">
+            <h2 class="font-semibold text-lg">What counts as paid time</h2>
+            <label class="flex items-center gap-2"><input v-model="settings.pay.pay_gaps" type="checkbox" class="w-4 h-4" /> Pay driving and waiting time between lessons at the hourly rate</label>
+            <p class="text-xs text-gray-500">Time between two lessons on the same day counts as work. A gap this long or longer is treated as an unpaid break (the instructor must be fully off duty). Not legal advice; confirm with a payroll advisor.</p>
+            <div class="grid sm:grid-cols-3 gap-4">
+              <div><label class="label" for="pr-ub">Unpaid break at (minutes)</label><input id="pr-ub" v-model.number="settings.pay.unpaid_break_minutes" type="number" min="0" max="240" class="input" /></div>
+              <div><label class="label" for="pr-mw">Minimum wage ($/hr)</label><input id="pr-mw" v-model.number="settings.pay.min_wage" type="number" min="0" step="0.05" class="input" /></div>
+              <div><label class="label" for="pr-ot">Overtime after (hours/week)</label><input id="pr-ot" v-model.number="settings.pay.overtime_after_hours" type="number" min="1" max="168" class="input" /></div>
+            </div>
+          </div>
+
+          <div class="card p-6 space-y-4">
             <h2 class="font-semibold text-lg">Independent contractors (1099)</h2>
             <p class="text-sm text-gray-600">Nothing is withheld. These rates drive the “set aside for taxes” estimate instructors see.</p>
             <div class="grid sm:grid-cols-2 gap-4">
@@ -240,7 +271,54 @@ const schedule = reactive<PaySchedule>({ frequency: 'weekly', anchor_date: '2026
 const through = ref(todayET())
 const payingId = ref('')
 const payForm = reactive({ method: 'zelle', reference: '', date: todayET(), notes: '' })
-const settings = reactive<any>({ frequency: 'weekly', anchor_date: '2026-01-05', mileage_taxable: false, contractor: {}, employee: {} })
+const settings = reactive<any>({ frequency: 'weekly', anchor_date: '2026-01-05', mileage_taxable: false, contractor: {}, employee: {}, pay: { pay_gaps: true, unpaid_break_minutes: 30, min_wage: 15, overtime_after_hours: 40 } })
+interface Level { id: string; name: string; hourly_rate_cents: number; dollars: number }
+const levels = ref<Level[]>([])
+const newLevel = reactive({ name: '', dollars: 20 })
+const levelRows = (d: any[]): Level[] => d.map((l) => ({ ...l, dollars: l.hourly_rate_cents / 100 }))
+async function reloadLevels() {
+  const { data } = await supabase.from('pay_levels').select('id, name, hourly_rate_cents').order('sort_order').order('hourly_rate_cents')
+  levels.value = levelRows(data ?? [])
+}
+async function saveLevel(l: Level) {
+  error.value = ''; notice.value = ''
+  const { error: err } = await supabase.from('pay_levels').update({ name: l.name, hourly_rate_cents: Math.round((l.dollars || 0) * 100) }).eq('id', l.id)
+  if (err) { error.value = err.message; return }
+  notice.value = 'Level saved. Instructors on it now use the new rate.'; await reloadLevels()
+}
+async function addLevel() {
+  error.value = ''; notice.value = ''
+  if (!newLevel.name.trim()) { error.value = 'Name the level.'; return }
+  const { error: err } = await supabase.from('pay_levels').insert({ name: newLevel.name, hourly_rate_cents: Math.round((newLevel.dollars || 0) * 100), sort_order: levels.value.length + 1 })
+  if (err) { error.value = err.message.includes('uq_pay_levels_name') ? 'A level with that name already exists.' : err.message; return }
+  newLevel.name = ''; notice.value = 'Level added. Choose it on the Instructors page.'; await reloadLevels()
+}
+async function deleteLevel(l: Level) {
+  if (!window.confirm(`Remove “${l.name}”? Instructors on it keep their current hourly pay as a custom rate.`)) return
+  const { error: err } = await supabase.from('pay_levels').delete().eq('id', l.id)
+  if (err) { error.value = err.message; return }
+  await reloadLevels()
+}
+/** Weekly hours (teaching + paid gaps) and pay per hour, for overtime and minimum-wage flags. Employees only. */
+function warningsFor(r: Row): string[] {
+  if (r.worker_type !== 'employee') return []
+  const byWeek = new Map<string, { mins: number; cents: number }>()
+  for (const l of r.lessons) {
+    const d = lessonDate(l)
+    const wk = lastPeriodEnd({ frequency: 'weekly', anchor_date: '2026-01-05' } as any, d)
+    const e = byWeek.get(wk) ?? { mins: 0, cents: 0 }
+    e.mins += (l.duration_minutes ?? 0) + ((l as any).paid_gap_minutes ?? 0); e.cents += l.instructor_pay_cents ?? 0
+    byWeek.set(wk, e)
+  }
+  const out: string[] = []
+  const otH = Number(settings.pay.overtime_after_hours) || 40, minWage = Number(settings.pay.min_wage) || 15
+  for (const [wk, e] of byWeek) {
+    const hrs = e.mins / 60
+    if (hrs > otH) out.push(`Week of ${addDays(wk, 1)}: ${hrs.toFixed(1)} hours. Hours over ${otH} are overtime at 1.5× — adjust pay by hand.`)
+    if (hrs > 0 && e.cents / 100 / hrs < minWage - 0.005) out.push(`Week of ${addDays(wk, 1)}: pay works out to $${(e.cents / 100 / hrs).toFixed(2)}/hr, under the $${minWage.toFixed(2)} minimum wage.`)
+  }
+  return out
+}
 const adj = reactive({ instructor_id: '', kind: 'bonus', amount: '', date: todayET(), taxable: true, description: '' })
 const hist = reactive({ who: '', year: String(todayET().slice(0, 4)) })
 
@@ -273,7 +351,7 @@ async function loadAll() {
   try {
     const [ip, lg, ad, pm, st] = await Promise.all([
       supabase.from('instructor_profiles').select('id, worker_type, zelle_contact, is_active, profiles(full_name)').order('hire_date'),
-      supabase.from('lesson_logs').select('id, instructor_id, status, started_at, created_at, duration_minutes, instructor_pay_cents, mileage_pay_cents, swimmer:swimmers(nickname)').is('payment_id', null).order('started_at'),
+      supabase.from('lesson_logs').select('id, instructor_id, status, started_at, created_at, duration_minutes, paid_gap_minutes, instructor_pay_cents, mileage_pay_cents, swimmer:swimmers(nickname)').is('payment_id', null).order('started_at'),
       supabase.from('payroll_adjustments').select('*').is('payment_id', null).order('effective_date'),
       supabase.from('payroll_payments').select('*').order('paid_at', { ascending: false }).limit(1000),
       supabase.from('payroll_settings').select('settings').eq('id', true).maybeSingle(),
@@ -288,6 +366,8 @@ async function loadAll() {
     Object.assign(settings, { frequency: s.frequency ?? 'weekly', anchor_date: s.anchor_date ?? '2026-01-05', mileage_taxable: !!s.mileage_taxable })
     settings.contractor = { se_tax_pct: 15.3, se_taxable_pct: 92.35, federal_income_pct: 12, state_income_pct: 0, ...(s.contractor ?? {}) }
     settings.employee = { social_security_pct: 6.2, medicare_pct: 1.45, federal_withholding_pct: 10, state_withholding_pct: 0, employer_fica_pct: 7.65, employer_unemployment_pct: 0, ...(s.employee ?? {}) }
+    settings.pay = { pay_gaps: s.pay?.pay_gaps !== false, unpaid_break_minutes: s.pay?.unpaid_break_minutes ?? 30, min_wage: (s.pay?.min_wage_cents ?? 1500) / 100, overtime_after_hours: s.pay?.overtime_after_hours ?? 40 }
+    await reloadLevels()
     schedule.frequency = settings.frequency; schedule.anchor_date = settings.anchor_date
     through.value = lastPeriodEnd(schedule, todayET())
     await recalc()
@@ -404,7 +484,7 @@ async function saveSettings() {
   }
   try {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(settings.anchor_date)) throw new Error('Choose the first day of a pay period.')
-    const value = { frequency: settings.frequency, anchor_date: settings.anchor_date, payday_lag_days: 2, mileage_taxable: !!settings.mileage_taxable, contractor: clean(settings.contractor, 'Contractor rates'), employee: clean(settings.employee, 'Employee rates') }
+    const value = { frequency: settings.frequency, anchor_date: settings.anchor_date, payday_lag_days: 2, mileage_taxable: !!settings.mileage_taxable, contractor: clean(settings.contractor, 'Contractor rates'), employee: clean(settings.employee, 'Employee rates'), pay: { pay_gaps: !!settings.pay.pay_gaps, unpaid_break_minutes: Math.max(0, Math.round(Number(settings.pay.unpaid_break_minutes) || 0)), min_wage_cents: Math.round((Number(settings.pay.min_wage) || 0) * 100), overtime_after_hours: Math.max(1, Number(settings.pay.overtime_after_hours) || 40) } }
     saving.value = true
     const { error: err } = await supabase.from('payroll_settings').upsert({ id: true, settings: value })
     if (err) throw err

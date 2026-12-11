@@ -20,6 +20,8 @@ export interface RoutingConfig {
   roadFactor: number
   /** Extra minutes needed to park, walk in and set up between lessons */
   changeoverMinutes: number
+  /** A gap between lessons this long (or longer) is an unpaid break; shorter gaps are paid working time. 0 = every gap is paid. Default 30. */
+  unpaidBreakMinutes?: number
   /** Lessons placed by the planner start on multiples of this many minutes (5 or 10) */
   startGridMinutes?: number
   /** Real driving legs (e.g. from Google Maps), keyed `${fromAddressId}>${toAddressId}`; used before any estimate */
@@ -155,6 +157,8 @@ export interface DayStats {
   driveMinutes: number
   miles: number
   idleMinutes: number
+  /** Driving and waiting between lessons that is paid at the hourly rate (gaps shorter than the unpaid-break length) */
+  paidGapMinutes: number
   spanMinutes: number
   wageCents: number
   mileageCents: number
@@ -169,7 +173,8 @@ export interface PlannedLeg extends Leg { fromId: string; toId: string; gapMinut
 export function evaluateDay(jobs: Job[], w: Pick<Worker, 'rateCents' | 'mileCents'>, zones: Map<string, ZoneGeo>, cfg: RoutingConfig): { stats: DayStats; legs: PlannedLeg[]; ordered: Job[] } {
   const ordered = [...jobs].sort((a, b) => a.start - b.start || a.end - b.end)
   const legs: PlannedLeg[] = []
-  let drive = 0, miles = 0, idle = 0, teach = 0, revenue = 0
+  let drive = 0, miles = 0, idle = 0, teach = 0, revenue = 0, paidGap = 0
+  const brk = cfg.unpaidBreakMinutes ?? 30
   const problems: DayStats['problems'] = []
   ordered.forEach((j, i) => {
     teach += (j.end - j.start) / 60000
@@ -185,13 +190,14 @@ export function evaluateDay(jobs: Job[], w: Pick<Worker, 'rateCents' | 'mileCent
     drive += l.minutes
     miles += l.miles
     idle += Math.max(0, gap - l.minutes)
+    if (gap > 0 && !(brk > 0 && gap >= brk)) paidGap += gap
   })
   const span = ordered.length ? (ordered[ordered.length - 1].end - ordered[0].start) / 60000 : 0
-  const wage = Math.round((w.rateCents * teach) / 60)
+  const wage = Math.round((w.rateCents * (teach + paidGap)) / 60)
   return {
     ordered, legs,
     stats: {
-      lessons: ordered.length, teachMinutes: teach, driveMinutes: drive, miles, idleMinutes: idle, spanMinutes: span,
+      lessons: ordered.length, teachMinutes: teach, driveMinutes: drive, miles, idleMinutes: idle, paidGapMinutes: paidGap, spanMinutes: span,
       wageCents: wage, mileageCents: Math.round(miles * w.mileCents), revenueCents: revenue,
       utilization: span > 0 ? teach / span : 0, problems,
     },
