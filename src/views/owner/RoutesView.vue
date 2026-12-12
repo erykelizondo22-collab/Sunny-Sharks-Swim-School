@@ -76,9 +76,9 @@
 
       <!-- DRAFT ROUTES -->
       <section v-show="tab === 'draft'">
-        <p class="text-gray-600 max-w-3xl mb-4">Build the routes first, then pick an instructor for each one. Lessons that have no instructor yet are grouped into Route 1, Route 2 and so on for each day, keeping each route in one area with no impossible drives. Parents keep seeing “This lesson has not been assigned an instructor yet” until you attach an instructor to a route.</p>
+        <p class="text-gray-600 max-w-3xl mb-4">Build one schedule per instructor for the whole month: Schedule 1 is the same instructor every day they work, kept in the same area and around the same hours. Pick an instructor once and the whole month is assigned. Parents keep seeing “This lesson has not been assigned an instructor yet” until you assign a schedule.</p>
         <div class="flex flex-wrap items-end gap-4 mb-4">
-          <div><label class="label" for="dr-style">How to build routes</label>
+          <div><label class="label" for="dr-style">How to build schedules</label>
             <select id="dr-style" v-model="draftStyle" class="input min-w-[18rem]"><option value="stack">Full schedules: A-B-C-D-E-F from opening time (lesson times change)</option><option value="keep">Keep the times parents picked (only small moves)</option></select></div>
           <label class="flex items-center gap-2 pb-3"><input v-model="sameArea" type="checkbox" class="w-4 h-4" /> Keep each route in one area (no driving between areas)</label>
           <div><label class="label" for="dr-gap">Longest wait between lessons</label>
@@ -89,42 +89,55 @@
         <p v-if="draftStyle === 'stack'" class="text-xs text-gray-600 mb-3 max-w-3xl"><strong>Full schedules</strong> rebuild each day into the fewest routes: every route starts when the school opens and runs lesson after lesson, nearby areas together, with only the drive and buffer between lessons. That changes lesson times, so parents see the new time after you save (their lesson is still “requested” until an instructor is assigned). Areas too far apart for a short drive become separate routes.</p>
         <p v-else class="text-xs text-gray-500 mb-3 max-w-3xl">Routes are built for the lowest cost: waiting between lessons is paid time (a gap of 30 minutes or more counts as an unpaid break), and every extra route means another instructor, so lessons are chained to cut both. A lesson only follows another if the wait is within the limit (drive time and buffer are always included). Allowing times to move lets routes stack tighter; moved lessons are marked, and nothing changes for parents until you press Save.</p>
         <div class="flex flex-wrap items-center gap-3 mb-4">
-          <button type="button" class="btn-accent px-5 py-3" :disabled="!draftSource.length" @click="buildDraft">Build routes from {{ draftSource.length }} lesson{{ draftSource.length === 1 ? '' : 's' }}</button>
-          <button type="button" class="btn-primary px-5 py-3" :disabled="!draftDirty || savingDraft" @click="saveDraft">{{ savingDraft ? 'Saving…' : movedCount ? `Save routes (moves ${movedCount} lesson time${movedCount === 1 ? '' : 's'})` : 'Save routes' }}</button>
+          <button type="button" class="btn-accent px-5 py-3" :disabled="!draftSource.length" @click="buildDraft">Build schedules from {{ draftSource.length }} lesson{{ draftSource.length === 1 ? '' : 's' }}</button>
+          <button type="button" class="btn-primary px-5 py-3" :disabled="!draftDirty || savingDraft" @click="saveDraft">{{ savingDraft ? 'Saving…' : movedCount ? `Save schedules (moves ${movedCount} lesson time${movedCount === 1 ? '' : 's'})` : 'Save schedules' }}</button>
           <span v-if="draftDirty" class="badge-warning">Not saved yet</span>
           <span v-else-if="draftPlans.length" class="badge-success">Saved</span>
-          <span v-if="draftPlans.length" class="text-sm text-gray-600">{{ draftRouteCount }} route{{ draftRouteCount === 1 ? '' : 's' }} needed on the busiest day · {{ draftPlans.length }} route-day{{ draftPlans.length === 1 ? '' : 's' }} · longest wait {{ longestWait }} min</span>
+          <span v-if="draftPlans.length" class="text-sm text-gray-600">{{ draftSchedules.length }} instructor schedule{{ draftSchedules.length === 1 ? '' : 's' }} for the month ({{ draftRouteCount }} needed on the busiest day) · longest wait {{ longestWait }} min</span>
           <span v-if="draftPlans.length" class="text-sm text-gray-600">Paid waiting {{ draftTotals.wait }} min (~{{ money(draftTotals.waitCents) }}) · est. margin {{ money(draftTotals.margin) }}</span>
         </div>
         <p v-if="!draftSource.length && !draftPlans.length" class="text-gray-600">No lessons without an instructor between {{ from }} and {{ to }}. Change the dates at the top to the month you want to plan.</p>
         <div v-if="draftLeft.length" class="card p-4 mb-4 border-yellow-300">
-          <h3 class="font-medium text-yellow-800 mb-1">Couldn’t fit {{ draftLeft.length }} lesson{{ draftLeft.length === 1 ? '' : 's' }} into a route</h3>
+          <h3 class="font-medium text-yellow-800 mb-1">Couldn’t fit {{ draftLeft.length }} lesson{{ draftLeft.length === 1 ? '' : 's' }} into a schedule</h3>
           <ul class="text-sm space-y-1"><li v-for="u in draftLeft" :key="u.job.id">{{ when(u.job) }} · {{ (u.job as PlanJob).swimmer }}: {{ u.reasons.join('; ') }}</li></ul>
         </div>
-        <div class="space-y-5">
-          <div v-for="p in draftPlans" :key="p.workerId + p.date">
-            <DayRoute :plan="p" :show-money="true" :show-date="true" :zone-name="(id: string) => zoneLabel(data!, id)" />
-            <details class="mt-2 text-sm">
-              <summary class="cursor-pointer text-primary">Move lessons between routes</summary>
-              <ul class="mt-2 space-y-1">
-                <li v-for="j in p.jobs" :key="j.id" class="flex flex-wrap items-center gap-2">
-                  <span class="flex-1 min-w-[14rem]">{{ fmtTime(iso(j.start)) }} · {{ j.swimmer }} <span class="text-gray-500">({{ zoneLabel(data!, j.zoneId) }})</span><span v-if="draftTimes[j.id]" class="badge-warning ml-2">moved from {{ fmtTime(iso(origStart(j.id))) }}</span></span>
-                  <select :aria-label="`Route for ${j.swimmer}`" class="input !py-1 w-36" :value="draftMap[j.id]" @change="moveToRoute(j.id, Number(($event.target as HTMLSelectElement).value))">
-                    <option v-for="n in routeNumbers" :key="n" :value="n">Route {{ n }}</option>
-                    <option :value="routeNumbers.length + 1">New route</option>
-                  </select>
-                </li>
-              </ul>
-            </details>
-            <div class="flex flex-wrap items-center gap-2 mt-2">
-              <label class="text-sm text-gray-600" :for="`rc-${p.workerId}-${p.date}`">Instructor for {{ p.workerName }}</label>
-              <select :id="`rc-${p.workerId}-${p.date}`" v-model="routeChoice[p.workerId + p.date]" class="input min-w-[14rem]">
-                <option value="" disabled>Choose instructor…</option>
-                <option v-for="o in routeOptions(p)" :key="o.id" :value="o.id" :disabled="!!o.problem">{{ o.name }}{{ o.problem ? ` — can’t: ${o.problem}` : ' — fits' }}</option>
-              </select>
-              <button type="button" class="btn-primary px-4 py-3" :disabled="!routeChoice[p.workerId + p.date] || draftDirty || busy === p.workerId + p.date" :title="draftDirty ? 'Save the routes first' : ''" @click="assignRoute(p)">Assign whole route</button>
-              <span v-if="draftDirty" class="text-xs text-yellow-700">Save routes first</span>
+        <div class="space-y-6">
+          <div v-for="sc in draftSchedules" :key="sc.no" class="card p-4">
+            <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-2">
+              <h3 class="font-semibold text-lg">Schedule {{ sc.no }}</h3>
+              <span class="text-sm text-gray-600">{{ sc.days }} day{{ sc.days === 1 ? '' : 's' }} · {{ sc.lessons }} lesson{{ sc.lessons === 1 ? '' : 's' }} · about {{ sc.avgStartText }} · {{ sc.areas }}</span>
+              <span v-if="sc.wait" class="text-xs text-gray-500">{{ sc.wait }} min paid waiting in total</span>
             </div>
+            <div class="flex flex-wrap items-center gap-2 mb-2">
+              <label class="text-sm text-gray-600" :for="`sc-${sc.no}`">Instructor for the whole schedule</label>
+              <select :id="`sc-${sc.no}`" v-model="routeChoice[`sch-${sc.no}`]" class="input min-w-[16rem]">
+                <option value="" disabled>Choose instructor…</option>
+                <option v-for="o in scheduleOptions(sc)" :key="o.id" :value="o.id" :disabled="o.fits === 0">{{ o.name }} — {{ o.fits === sc.days ? `fits all ${sc.days} days` : o.fits === 0 ? 'can’t take any day' : `fits ${o.fits} of ${sc.days} days` }}</option>
+              </select>
+              <button type="button" class="btn-primary px-4 py-3" :disabled="!routeChoice[`sch-${sc.no}`] || draftDirty || busy === `sch-${sc.no}`" :title="draftDirty ? 'Save the schedules first' : ''" @click="assignSchedule(sc)">{{ busy === `sch-${sc.no}` ? 'Assigning…' : 'Assign whole month' }}</button>
+              <span v-if="draftDirty" class="text-xs text-yellow-700">Save schedules first</span>
+            </div>
+            <p v-if="routeChoice[`sch-${sc.no}`] && scheduleProblems(sc, routeChoice[`sch-${sc.no}`]).length" class="text-xs text-yellow-800 mb-2">Days that won’t fit this instructor (they stay unassigned): {{ scheduleProblems(sc, routeChoice[`sch-${sc.no}`]).join('; ') }}</p>
+            <details class="text-sm">
+              <summary class="cursor-pointer text-primary">Show the {{ sc.days }} day{{ sc.days === 1 ? '' : 's' }}</summary>
+              <div class="space-y-4 mt-3">
+                <div v-for="p in sc.plans" :key="p.workerId + p.date">
+                  <DayRoute :plan="p" :show-money="true" :show-date="true" :zone-name="(id: string) => zoneLabel(data!, id)" />
+                  <details class="mt-2 text-sm">
+                    <summary class="cursor-pointer text-primary">Move lessons between schedules</summary>
+                    <ul class="mt-2 space-y-1">
+                      <li v-for="j in p.jobs" :key="j.id" class="flex flex-wrap items-center gap-2">
+                        <span class="flex-1 min-w-[14rem]">{{ fmtTime(iso(j.start)) }} · {{ j.swimmer }} <span class="text-gray-500">({{ zoneLabel(data!, j.zoneId) }})</span><span v-if="draftTimes[j.id]" class="badge-warning ml-2">moved from {{ fmtTime(iso(origStart(j.id))) }}</span></span>
+                        <select :aria-label="`Schedule for ${j.swimmer}`" class="input !py-1 w-40" :value="draftMap[j.id]" @change="moveToRoute(j.id, Number(($event.target as HTMLSelectElement).value))">
+                          <option v-for="n in routeNumbers" :key="n" :value="n">Schedule {{ n }}</option>
+                          <option :value="routeNumbers.length + 1">New schedule</option>
+                        </select>
+                      </li>
+                    </ul>
+                  </details>
+                </div>
+              </div>
+            </details>
           </div>
         </div>
       </section>
@@ -285,7 +298,7 @@ import { workRules } from '@/utils/rules'
 import { windowsOn, type HoursRow } from '@/utils/slots'
 import { loadGoogleLegs } from '@/utils/googleLegs'
 import { buildDayPlans, loadPlanData, summarizePlan, zoneLabel, type DayPlan, type PlanData, type PlanJob } from '@/utils/planData'
-import { DEFAULT_ROUTING, bestPlacement, canAdd, dayCost, draftRoutes, findOpenSlots, optimizeAssignments, stackDays, whyNoPlacement, type Job, type Worker } from '@/utils/routing'
+import { DEFAULT_ROUTING, bestPlacement, canAdd, dayCost, draftRoutes, etDayMinutes, findOpenSlots, linkSchedules, optimizeAssignments, stackDays, whyNoPlacement, type Job, type Worker } from '@/utils/routing'
 import { addDays, dateET, etToIso, fmtDateTime, fmtTime, label, money, statusBadge, todayET } from '@/utils/format'
 
 const TABS = [{ id: 'draft', label: 'Draft routes' }, { id: 'assign', label: 'Assign lessons' }, { id: 'days', label: 'Day routes' }, { id: 'slots', label: 'Open slots to fill' }] as const
@@ -458,13 +471,65 @@ const draftWorkers = computed<Worker[]>(() => {
   const max = Math.max(0, ...Object.values(draftMap.value))
   const rates = (data.value?.workers ?? []).map((w) => w.rateCents)
   const rate = rates.length ? Math.round(rates.reduce((a, b) => a + b, 0) / rates.length) : 2000
-  return Array.from({ length: max }, (_, i) => ({ id: `route-${i + 1}`, name: `Route ${i + 1}`, rateCents: rate, travelRateCents: avgTravelRate.value, mileCents: 0, maxDaily: 12 }))
+  return Array.from({ length: max }, (_, i) => ({ id: `route-${i + 1}`, name: `Schedule ${i + 1}`, rateCents: rate, travelRateCents: avgTravelRate.value, mileCents: 0, maxDaily: 12 }))
 })
 const draftPlans = computed<DayPlan[]>(() => {
   if (!data.value) return []
   const jobs = draftSource.value.filter((j) => draftMap.value[j.id]).map((j) => (draftTimes.value[j.id] ? { ...j, ...draftTimes.value[j.id] } : j))
   return buildDayPlans(jobs, draftWorkers.value, data.value.zones, (j) => `route-${draftMap.value[j.id]}`, cfg)
 })
+const draftSchedules = computed(() => {
+  const by = new Map<number, DayPlan[]>()
+  for (const p of draftPlans.value) { const n = Number(p.workerId.slice(6)); (by.get(n) ?? by.set(n, []).get(n)!).push(p) }
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([no, plans]) => {
+    plans.sort((a, b) => a.date.localeCompare(b.date))
+    const zc = new Map<string, number>()
+    let lessons = 0, wait = 0, startSum = 0
+    for (const p of plans) { wait += p.stats.paidGapMinutes; lessons += p.jobs.length; startSum += etDayMinutes(p.jobs[0].start).minutes; for (const j of p.jobs) zc.set(j.zoneId, (zc.get(j.zoneId) ?? 0) + 1) }
+    const zs = [...zc.entries()].sort((a, b) => b[1] - a[1]).map((e) => zoneLabel(data.value!, e[0]))
+    const avg = Math.round(startSum / plans.length)
+    const h = Math.floor(avg / 60), m = avg % 60
+    return { no, plans, days: plans.length, lessons, wait, areas: zs.length > 3 ? `${zs.slice(0, 3).join(', ')} +${zs.length - 3} more` : zs.join(', '), avgStartText: `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'} start` }
+  })
+})
+type DraftSchedule = (typeof draftSchedules.value)[number]
+/** For one instructor: the days of this schedule they could not take on top of what they already have */
+function scheduleProblemsFor(sc: DraftSchedule, workerId: string): string[] {
+  const w = data.value?.workers.find((x) => x.id === workerId)
+  if (!w || !data.value) return ['unknown instructor']
+  const out: string[] = []
+  for (const p of sc.plans) {
+    const list: Job[] = data.value.jobs.filter((j) => j.instructorId === w.id && j.date === p.date)
+    for (const j of [...p.jobs].sort((a, b) => a.start - b.start)) {
+      const c = canAdd(list, j, w, data.value.zones, cfg)
+      if (!c.ok) { out.push(`${dayText(p.date)}: ${c.reason ?? 'does not fit'}`); break }
+      list.push(j)
+    }
+  }
+  return out
+}
+function scheduleOptions(sc: DraftSchedule) {
+  return (data.value?.workers ?? []).map((w) => ({ id: w.id, name: w.name, fits: sc.days - scheduleProblemsFor(sc, w.id).length }))
+}
+const scheduleProblems = (sc: DraftSchedule, who: string) => scheduleProblemsFor(sc, who)
+async function assignSchedule(sc: DraftSchedule) {
+  const key = `sch-${sc.no}`
+  const who = routeChoice[key]
+  if (!who) return
+  error.value = ''; notice.value = ''; busy.value = key
+  let done = 0, lessons = 0
+  const failed: string[] = []
+  try {
+    for (const p of sc.plans) {
+      const { data: n, error: err } = await supabase.rpc('assign_route_day', { p_date: p.date, p_route: sc.no, p_instructor: who })
+      if (err) failed.push(`${dayText(p.date)}: ${err.message}`); else { done++; lessons += Number(n) || 0 }
+    }
+    notice.value = `Schedule ${sc.no}: ${done} of ${sc.days} days assigned to ${nameOf(who)} (${lessons} lesson${lessons === 1 ? '' : 's'}). Parents now see their instructor.`
+    if (failed.length) error.value = `${failed.length} day${failed.length === 1 ? '' : 's'} could not be assigned and stay unassigned: ${failed.join('; ')}`
+    delete routeChoice[key]
+    await load(false)
+  } catch (e: any) { error.value = e?.message ?? 'Could not assign this schedule' } finally { busy.value = '' }
+}
 const longestWait = computed(() => Math.round(Math.max(0, ...draftPlans.value.flatMap((p) => p.legs.map((l) => l.gapMinutes)))))
 const draftRouteCount = computed(() => {
   const per = new Map<string, number>()
@@ -490,47 +555,22 @@ function buildDraft() {
   const res = draftStyle.value === 'stack'
     ? stackDays(draftSource.value, data.value.zones, cfg, { windowOf, rules, maxGapMinutes: draftGap.value, sameArea: sameArea.value })
     : draftRoutes(draftSource.value, data.value.zones, cfg, { rules, maxGapMinutes: draftGap.value, shiftMinutes: draftShift.value, travelRateCents: avgTravelRate.value, sameArea: sameArea.value })
-  draftMap.value = res.routeOf; draftTimes.value = res.times; draftLeft.value = res.leftOver; draftDirty.value = true
+  // Link each day's routes into month-long schedules so one instructor keeps the same area every day
+  const timed = draftSource.value.map((j) => (res.times[j.id] ? { ...j, ...res.times[j.id] } : j))
+  draftMap.value = linkSchedules(timed, res.routeOf).scheduleOf; draftTimes.value = res.times; draftLeft.value = res.leftOver; draftDirty.value = true
   for (const k of Object.keys(routeChoice)) delete routeChoice[k]
 }
 async function saveDraft() {
-  if (movedCount.value && !window.confirm(`This changes the time of ${movedCount.value} lesson${movedCount.value === 1 ? '' : 's'} that parents requested. Parents will see the new time. Save these routes?`)) return
+  if (movedCount.value && !window.confirm(`This changes the time of ${movedCount.value} lesson${movedCount.value === 1 ? '' : 's'} that parents requested. Parents will see the new time. Save these schedules?`)) return
   error.value = ''; notice.value = ''; savingDraft.value = true
   try {
     const routes = Object.entries(draftMap.value).map(([id, route_no]) => ({ id, route_no, ...(draftTimes.value[id] ? { start: iso(draftTimes.value[id].start) } : {}) }))
     const { error: err } = await supabase.rpc('save_draft_routes', { p_from: from.value, p_to: to.value, p_routes: routes })
     if (err) throw err
     draftDirty.value = false
-    notice.value = `Saved ${routes.length} lesson${routes.length === 1 ? '' : 's'} into routes. Now choose an instructor for each route.`
+    notice.value = `Saved ${routes.length} lesson${routes.length === 1 ? '' : 's'} into schedules. Now choose an instructor for each schedule.`
     await load(false)
   } catch (e: any) { error.value = e?.message ?? 'Could not save routes' } finally { savingDraft.value = false }
-}
-/** Who could teach every lesson of this route on top of what they already have that day */
-function routeOptions(p: DayPlan) {
-  if (!data.value) return []
-  return data.value.workers.map((w) => {
-    const list: Job[] = data.value!.jobs.filter((j) => j.instructorId === w.id && j.date === p.date)
-    let problem: string | null = null
-    for (const j of [...p.jobs].sort((a, b) => a.start - b.start)) {
-      const c = canAdd(list, j, w, data.value!.zones, cfg)
-      if (!c.ok) { problem = c.reason ?? 'does not fit'; break }
-      list.push(j)
-    }
-    return { id: w.id, name: w.name, problem }
-  })
-}
-async function assignRoute(p: DayPlan) {
-  const key = p.workerId + p.date
-  const who = routeChoice[key]
-  if (!who) return
-  error.value = ''; notice.value = ''; busy.value = key
-  try {
-    const { data: n, error: err } = await supabase.rpc('assign_route_day', { p_date: p.date, p_route: Number(p.workerId.slice(6)), p_instructor: who })
-    if (err) throw err
-    notice.value = `${p.workerName} on ${dayText(p.date)}: ${n} lesson${n === 1 ? '' : 's'} assigned to ${nameOf(who)}. Parents now see their instructor.`
-    delete routeChoice[key]
-    await load(false)
-  } catch (e: any) { error.value = e?.message ?? 'Could not assign this route' } finally { busy.value = '' }
 }
 function selectAll(v: boolean) { for (const p of proposals.value) picked[p.job.id] = v }
 

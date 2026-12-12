@@ -753,3 +753,61 @@ export function stackDays(
   }
   return { routeOf, times, leftOver, longestGapMinutes: Math.round(longest) }
 }
+
+/**
+ * Turn each day's separate routes into month-long instructor schedules: "Schedule 1" is the same person every day they work.
+ * `dayRouteOf` is the per-day route number from `stackDays` / `draftRoutes`; `jobs` carry the start times to plan with.
+ * Each day's routes are matched to the schedules so far (exact minimum-cost matching): a route goes to the schedule that already
+ * covers its area and starts around the same time, and a new schedule is only opened when a day has more routes than schedules.
+ * Schedules are numbered busiest first (1 = most lessons), capped at 99.
+ */
+export function linkSchedules(jobs: Job[], dayRouteOf: Record<string, number>): { scheduleOf: Record<string, number>; schedules: { no: number; days: number; lessons: number; zoneIds: string[]; avgStart: number }[] } {
+  type Sch = { zones: Map<string, number>; starts: number[]; lessons: string[]; days: Set<string> }
+  const schs: Sch[] = []
+  const byDay = new Map<string, Map<number, Job[]>>()
+  for (const j of jobs) {
+    const r = dayRouteOf[j.id]
+    if (!r) continue
+    const m = byDay.get(j.date) ?? byDay.set(j.date, new Map()).get(j.date)!
+    ;(m.get(r) ?? m.set(r, []).get(r)!).push(j)
+  }
+  const minuteOfDay = (j: Job) => etDayMinutes(j.start).minutes
+  for (const date of [...byDay.keys()].sort()) {
+    const routes = [...byDay.get(date)!.values()].sort((a, b) => b.length - a.length || a[0].start - b[0].start)
+    const k = routes.length, m = schs.length, n = k + m
+    const BIG = 1e6, NEW = 20000
+    const cost: number[][] = Array.from({ length: n }, () => new Array(n).fill(0))
+    routes.forEach((r, i) => {
+      const zc = new Map<string, number>()
+      for (const j of r) zc.set(j.zoneId, (zc.get(j.zoneId) ?? 0) + 1)
+      const mainZone = [...zc.entries()].sort((a, b) => b[1] - a[1])[0][0]
+      const start = Math.min(...r.map(minuteOfDay))
+      for (let c = 0; c < n; c++) {
+        if (c < m) {
+          const s = schs[c]
+          if (s.days.has(date)) { cost[i][c] = BIG; continue }
+          const total = [...s.zones.values()].reduce((a, b) => a + b, 0) || 1
+          const share = (s.zones.get(mainZone) ?? 0) / total             // how much of that schedule already runs in this area
+          const avg = s.starts.reduce((a, b) => a + b, 0) / (s.starts.length || 1)
+          cost[i][c] = Math.round((1 - share) * 3000 + Math.abs(start - avg) * 2 + c * 3)
+        } else cost[i][c] = NEW + (c - m) * 10                          // open a new schedule
+      }
+    })
+    const pick = hungarian(cost)
+    routes.forEach((r, i) => {
+      let c = pick[i]
+      if (c >= m) { schs.push({ zones: new Map(), starts: [], lessons: [], days: new Set() }); c = schs.length - 1 }
+      const s = schs[c]
+      s.days.add(date); s.starts.push(Math.min(...r.map(minuteOfDay)))
+      for (const j of r) { s.zones.set(j.zoneId, (s.zones.get(j.zoneId) ?? 0) + 1); s.lessons.push(j.id) }
+    })
+  }
+  const ranked = schs.map((s, i) => ({ s, i })).sort((a, b) => b.s.lessons.length - a.s.lessons.length || a.i - b.i)
+  const scheduleOf: Record<string, number> = {}
+  const schedules = ranked.map(({ s }, idx) => {
+    const no = Math.min(99, idx + 1)
+    for (const id of s.lessons) scheduleOf[id] = no
+    return { no, days: s.days.size, lessons: s.lessons.length, zoneIds: [...s.zones.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]), avgStart: Math.round(s.starts.reduce((a, b) => a + b, 0) / (s.starts.length || 1)) }
+  })
+  return { scheduleOf, schedules }
+}
