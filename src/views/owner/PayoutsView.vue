@@ -2,12 +2,15 @@
   <div>
     <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
       <div>
-        <h1 class="text-3xl font-bold">Payouts</h1>
-        <p class="text-gray-600">What each instructor earned, plus revenue and margin, for completed lessons.</p>
+        <h1 class="text-3xl font-bold">Revenue &amp; Margin</h1>
+        <p class="text-gray-600">Predicted margin for booked lessons, plus what each instructor earned and your actual margin on completed lessons.</p>
       </div>
       <button type="button" class="btn-outline px-4 py-2" :disabled="!store.instructorSummaries.length" @click="exportCsv">Download CSV</button>
     </div>
 
+    <PredictedMargin />
+
+    <h2 class="text-xl font-semibold mb-3">Completed lessons</h2>
     <div class="flex flex-wrap items-end gap-3 mb-6">
       <div class="flex gap-2">
         <button v-for="p in presets" :key="p.id" type="button" class="px-4 py-2 rounded-lg border text-sm font-medium"
@@ -58,6 +61,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useOwnerStore } from '@/stores/owner'
+import PredictedMargin from '@/components/PredictedMargin.vue'
 import { addDays, money, todayET } from '@/utils/format'
 
 const store = useOwnerStore()
