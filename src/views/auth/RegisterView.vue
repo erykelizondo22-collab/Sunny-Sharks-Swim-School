@@ -21,7 +21,7 @@
       </div>
       <div>
         <label class="label" for="email">Email</label>
-        <input id="email" v-model="email" type="email" class="input" autocomplete="email" required />
+        <input id="email" v-model="email" type="email" class="input" autocomplete="username" required />
       </div>
       <div>
         <label class="label" for="password">Password</label>

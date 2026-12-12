@@ -47,20 +47,23 @@
                 <button @click="signOut" class="block w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-gray-50">Sign Out</button>
               </div>
             </div>
-            <button @click="mobileMenuOpen = !mobileMenuOpen" class="md:hidden p-2 rounded-lg hover:bg-gray-100" aria-label="Toggle menu">
-              <svg v-if="!mobileMenuOpen" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
-              <svg v-else class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-            </button>
           </div>
         </div>
       </div>
     </header>
-    <main class="container-app py-8"><router-view /></main>
+    <div class="container-app py-6 md:py-8 md:flex md:gap-8 pb-24 md:pb-8">
+      <SideNav :nav="OWNER_NAV" />
+      <main class="flex-1 min-w-0"><router-view /></main>
+    </div>
+    <MobileTabBar :nav="OWNER_NAV" :user-name="authStore.user?.full_name || 'Owner'" @sign-out="signOut" />
   </div>
 </template>
 
 <script setup lang="ts">
 import SiteBanner from '@/components/SiteBanner.vue'
+import SideNav from '@/components/SideNav.vue'
+import MobileTabBar from '@/components/MobileTabBar.vue'
+import { OWNER_NAV } from '@/utils/nav'
 import { ref, onMounted, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -71,7 +74,6 @@ const siteConfigStore = useSiteConfigStore()
 const router = useRouter()
 
 const showUserMenu = ref(false)
-const mobileMenuOpen = ref(false)
 const userMenu = ref<HTMLDivElement>()
 
 onMounted(async () => {
@@ -79,7 +81,6 @@ onMounted(async () => {
 })
 
 watch(() => router.currentRoute.value.path, () => {
-  mobileMenuOpen.value = false
   showUserMenu.value = false
 })
 

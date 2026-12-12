@@ -12,8 +12,27 @@ if (!supabaseUrl || !supabaseAnonKey) {
   throw new Error('Missing Supabase environment variables');
 }
 
+// "Stay signed in": on (default) keeps the login on this device until they sign out; off keeps it only until the browser/app is closed.
+const REMEMBER_KEY = 'ss-stay-signed-in';
+export function getStaySignedIn(): boolean {
+  try { return localStorage.getItem(REMEMBER_KEY) !== '0'; } catch { return true; }
+}
+export function setStaySignedIn(on: boolean) {
+  try { localStorage.setItem(REMEMBER_KEY, on ? '1' : '0'); } catch { /* storage blocked */ }
+}
+const authStorage = {
+  getItem: (k: string) => { try { return localStorage.getItem(k) ?? sessionStorage.getItem(k); } catch { return null; } },
+  setItem: (k: string, v: string) => {
+    try {
+      if (getStaySignedIn()) { localStorage.setItem(k, v); sessionStorage.removeItem(k); }
+      else { sessionStorage.setItem(k, v); localStorage.removeItem(k); }
+    } catch { /* storage blocked */ }
+  },
+  removeItem: (k: string) => { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch { /* storage blocked */ } },
+};
+
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-  auth: { persistSession: true, autoRefreshToken: true },
+  auth: { persistSession: true, autoRefreshToken: true, storage: authStorage },
 });
 
 // =============================================================================

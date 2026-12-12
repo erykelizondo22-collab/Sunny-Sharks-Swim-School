@@ -137,3 +137,10 @@ The Routes page uses real driving times from Google when the Supabase secret `GO
 ### Driving and waiting rate (migration 20)
 
 Each pay level has its own "Driving & waiting" hourly rate (default = minimum wage, $15) next to its teaching rate, so both rise as people move up levels. Pay = teaching rate × lesson minutes + driving rate × paid gap minutes. Rates can't go below the minimum wage setting. A lower rate for non-teaching time generally needs to be agreed in writing in advance, and overtime then uses the blended (weighted average) rate; confirm with a payroll advisor.
+
+## Installable app (PWA), phone and computer layouts
+
+- The site installs as an app on phones and computers (`public/manifest.webmanifest`, `public/sw.js`, icons in `public/icons/`). Android/Chrome shows an "Install the app" button; on iPhone use Safari > Share > Add to Home Screen.
+- Phones (under 768px wide, and the installed app) get bottom tabs (`src/components/MobileTabBar.vue`); computers get a left side menu (`src/components/SideNav.vue`). Menu items for all three portals live in `src/utils/nav.ts`.
+- The sign-in page has "Stay signed in on this device" (off = signed out when the browser or app closes) and "Remember my email". Passwords are never stored by the site; the phone/browser password manager offers to save them.
+- App Store / Google Play versions would wrap this same site with Capacitor (needs an Apple Developer account, $99/yr, and a Google Play account, $25 once). Not set up yet.

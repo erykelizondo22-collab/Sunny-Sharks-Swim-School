@@ -46,54 +46,23 @@
                 <button @click="signOut" class="block w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-gray-50">Sign Out</button>
               </div>
             </div>
-
-            <button @click="mobileMenuOpen = !mobileMenuOpen" class="md:hidden p-2 rounded-lg hover:bg-gray-100" aria-label="Toggle menu">
-              <svg v-if="!mobileMenuOpen" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
-              </svg>
-              <svg v-else class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-              </svg>
-            </button>
           </div>
         </div>
       </div>
-      <div v-show="mobileMenuOpen" class="md:hidden bg-surface border-t border-gray-100">
-        <nav class="container-app py-4 space-y-2" aria-label="Mobile navigation">
-          <router-link to="/client/dashboard" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-text hover:bg-gray-50" @click="mobileMenuOpen = false">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
-            Dashboard
-          </router-link>
-          <router-link to="/client/bookings" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-text hover:bg-gray-50" @click="mobileMenuOpen = false">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-            Bookings
-          </router-link>
-          <router-link to="/client/book" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-text hover:bg-gray-50" @click="mobileMenuOpen = false">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-            Book Lesson
-          </router-link>
-          <router-link to="/client/swimmers" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-text hover:bg-gray-50" @click="mobileMenuOpen = false">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
-            Swimmers
-          </router-link>
-          <router-link to="/client/groups" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-text hover:bg-gray-50" @click="mobileMenuOpen = false">
-            Groups
-          </router-link>
-          <router-link to="/client/credits" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-text hover:bg-gray-50" @click="mobileMenuOpen = false">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
-            Credits
-          </router-link>
-        </nav>
-      </div>
     </header>
 
-    <main class="container-app py-8">
-      <router-view />
-    </main>
+    <div class="container-app py-6 md:py-8 md:flex md:gap-8 pb-24 md:pb-8">
+      <SideNav :nav="CLIENT_NAV" />
+      <main class="flex-1 min-w-0"><router-view /></main>
+    </div>
+    <MobileTabBar :nav="CLIENT_NAV" :user-name="authStore.user?.full_name || 'Parent'" @sign-out="signOut" />
   </div>
 </template>
 <script setup lang="ts">
 import SiteBanner from '@/components/SiteBanner.vue'
+import SideNav from '@/components/SideNav.vue'
+import MobileTabBar from '@/components/MobileTabBar.vue'
+import { CLIENT_NAV } from '@/utils/nav'
 import { ref, onMounted, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -104,7 +73,6 @@ const siteConfigStore = useSiteConfigStore()
 const router = useRouter()
 
 const showUserMenu = ref(false)
-const mobileMenuOpen = ref(false)
 const userMenu = ref<HTMLDivElement>()
 
 onMounted(async () => {
@@ -112,7 +80,6 @@ onMounted(async () => {
 })
 
 watch(() => router.currentRoute.value.path, () => {
-  mobileMenuOpen.value = false
   showUserMenu.value = false
 })
 
