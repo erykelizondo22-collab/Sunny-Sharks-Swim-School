@@ -83,6 +83,8 @@
           <label class="flex items-center gap-2 pb-3"><input v-model="sameArea" type="checkbox" class="w-4 h-4" /> Never leave one area (only if there are enough lessons in it)</label>
           <div><label class="label" for="dr-gap">Longest wait between lessons</label>
             <select id="dr-gap" v-model.number="draftGap" class="input"><option :value="15">15 minutes</option><option :value="20">20 minutes</option><option :value="30">30 minutes</option><option :value="45">45 minutes</option></select></div>
+          <div><label class="label" for="dr-min">Shortest workday for an instructor</label>
+            <select id="dr-min" v-model.number="minDayMinutes" class="input"><option :value="0">No minimum</option><option :value="60">1 hour</option><option :value="90">1.5 hours</option><option :value="120">2 hours</option><option :value="180">3 hours</option></select></div>
           <div v-if="draftStyle === 'keep'"><label class="label" for="dr-shift">Move lesson times by up to</label>
             <select id="dr-shift" v-model.number="draftShift" class="input"><option :value="0">Don’t move times</option><option :value="15">15 minutes</option><option :value="30">30 minutes</option><option :value="45">45 minutes</option><option :value="60">60 minutes</option></select></div>
         </div>
@@ -99,6 +101,7 @@
         <p v-if="!draftSource.length && !draftPlans.length" class="text-gray-600">No lessons without an instructor between {{ from }} and {{ to }}. Change the dates at the top to the month you want to plan.</p>
         <div v-if="draftLeft.length" class="card p-4 mb-4 border-yellow-300">
           <h3 class="font-medium text-yellow-800 mb-1">Couldn’t fit {{ draftLeft.length }} lesson{{ draftLeft.length === 1 ? '' : 's' }} into a schedule</h3>
+          <p class="text-xs text-gray-600 mb-1">These stay unassigned. Lessons on a day that can’t fill the minimum workday are listed here so you can move them to another day.</p>
           <ul class="text-sm space-y-1"><li v-for="u in draftLeft" :key="u.job.id">{{ when(u.job) }} · {{ (u.job as PlanJob).swimmer }}: {{ u.reasons.join('; ') }}</li></ul>
         </div>
         <p v-if="sameArea && thinSchedules" class="text-sm text-yellow-800 mb-3 max-w-3xl">{{ thinSchedules }} schedule{{ thinSchedules === 1 ? '' : 's' }} get about one lesson a day because “Never leave one area” is on. Untick it and nearby areas (within the longest wait) are stacked into the same schedule, so each instructor’s day fills up.</p>
@@ -312,7 +315,7 @@ import { workRules } from '@/utils/rules'
 import { windowsOn, type HoursRow } from '@/utils/slots'
 import { loadGoogleLegs } from '@/utils/googleLegs'
 import { buildDayPlans, loadPlanData, summarizePlan, zoneLabel, type DayPlan, type PlanData, type PlanJob } from '@/utils/planData'
-import { DEFAULT_ROUTING, bestPlacement, canAdd, dayCost, draftRoutes, etDayMinutes, findOpenSlots, linkSchedules, optimizeAssignments, stackDays, whyNoPlacement, type Job, type Worker } from '@/utils/routing'
+import { DEFAULT_ROUTING, bestPlacement, canAdd, dayCost, draftRoutes, enforceMinimumDay, etDayMinutes, findOpenSlots, linkSchedules, optimizeAssignments, stackDays, whyNoPlacement, type Job, type Worker } from '@/utils/routing'
 import { addDays, dateET, etToIso, fmtDateTime, fmtTime, label, money, statusBadge, todayET } from '@/utils/format'
 
 const TABS = [{ id: 'draft', label: 'Draft routes' }, { id: 'assign', label: 'Assign lessons' }, { id: 'days', label: 'Day routes' }, { id: 'slots', label: 'Open slots to fill' }] as const
@@ -459,6 +462,7 @@ const draftTimes = ref<Record<string, { start: number; end: number }>>({})
 const draftStyle = ref<'stack' | 'keep'>('stack')
 const sameArea = ref(false)
 const draftGap = ref(20)
+const minDayMinutes = ref(120)
 const hoursRows = ref<HoursRow[]>([])
 function windowOf(date: string) {
   const w = windowsOn(hoursRows.value, date)
@@ -593,9 +597,10 @@ function buildDraft() {
   const res = draftStyle.value === 'stack'
     ? stackDays(draftSource.value, data.value.zones, cfg, { windowOf, rules, maxGapMinutes: draftGap.value, sameArea: sameArea.value })
     : draftRoutes(draftSource.value, data.value.zones, cfg, { rules, maxGapMinutes: draftGap.value, shiftMinutes: draftShift.value, travelRateCents: avgTravelRate.value, sameArea: sameArea.value })
-  // Link each day's routes into month-long schedules so one instructor keeps the same area every day
-  const timed = draftSource.value.map((j) => (res.times[j.id] ? { ...j, ...res.times[j.id] } : j))
-  draftMap.value = linkSchedules(timed, res.routeOf).scheduleOf; draftTimes.value = res.times; draftLeft.value = res.leftOver; draftDirty.value = true
+  // Drop or merge days shorter than the minimum, then link each day's routes into month-long schedules
+  const min = enforceMinimumDay(draftSource.value, res.routeOf, res.times, data.value.zones, cfg, { minMinutes: minDayMinutes.value, windowOf, rules, sameArea: sameArea.value })
+  const timed = draftSource.value.map((j) => (min.times[j.id] ? { ...j, ...min.times[j.id] } : j))
+  draftMap.value = linkSchedules(timed, min.routeOf).scheduleOf; draftTimes.value = min.times; draftLeft.value = [...res.leftOver, ...min.leftOver]; draftDirty.value = true
   for (const k of Object.keys(routeChoice)) delete routeChoice[k]
 }
 async function saveDraft() {

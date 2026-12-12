@@ -811,3 +811,70 @@ export function linkSchedules(jobs: Job[], dayRouteOf: Record<string, number>): 
   })
   return { scheduleOf, schedules }
 }
+
+/**
+ * Minimum workday: an instructor's day (first lesson start to last lesson end) must be at least `minMinutes` long, so nobody is booked
+ * for a trip that is not worth it. A route that is too short is first added to the end of another route the same day (when the extra drive is at
+ * most `maxMergeDriveMinutes` and everything still fits the open hours, daily maximum and legal limits); if it can't be, its lessons come back in
+ * `leftOver` with the reason and are not scheduled. Nothing here changes `jobs`; it returns the updated route numbers and times.
+ */
+export function enforceMinimumDay(
+  jobs: Job[], routeOf: Record<string, number>, times: Record<string, { start: number; end: number }>,
+  zones: Map<string, ZoneGeo>, cfg: RoutingConfig,
+  opts: { minMinutes: number; windowOf: (date: string) => { open: number; close: number } | null; maxDaily?: number; rules?: WorkRules; maxMergeDriveMinutes?: number; sameArea?: boolean },
+): { routeOf: Record<string, number>; times: Record<string, { start: number; end: number }>; leftOver: { job: Job; reasons: string[] }[] } {
+  const outRoute = { ...routeOf }, outTimes = { ...times }
+  const leftOver: { job: Job; reasons: string[] }[] = []
+  if (opts.minMinutes <= 0) return { routeOf: outRoute, times: outTimes, leftOver }
+  const grid = cfg.startGridMinutes ?? 5
+  const probe: Worker = { id: 'draft', name: 'draft', rateCents: 0, mileCents: 0, maxDaily: opts.maxDaily ?? 12, rules: opts.rules }
+  const orig = new Map(jobs.map((j) => [j.id, j]))
+  const byDate = new Map<string, Map<number, Job[]>>()
+  for (const j of jobs) {
+    const r = routeOf[j.id]
+    if (!r) continue
+    const t = times[j.id]
+    const cur = t ? { ...j, ...t } : j
+    const m = byDate.get(j.date) ?? byDate.set(j.date, new Map()).get(j.date)!
+    ;(m.get(r) ?? m.set(r, []).get(r)!).push(cur)
+  }
+  const span = (r: Job[]) => (Math.max(...r.map((j) => j.end)) - Math.min(...r.map((j) => j.start))) / MIN
+  for (const [date, m] of byDate) {
+    const routes = new Map<number, Job[]>([...m.entries()].map(([k, v]) => [k, [...v].sort((a, b) => a.start - b.start)]))
+    const win = opts.windowOf(date)
+    const dayEnd = win ? minutesToMsOnDate(date, win.close) : Infinity
+    for (;;) {
+      const short = [...routes.entries()].filter(([, r]) => span(r) < opts.minMinutes - 1e-9).sort((a, b) => span(a[1]) - span(b[1]))[0]
+      if (!short) break
+      const [sk, sr] = short
+      let best: { key: number; moved: Job[]; hop: number } | null = null
+      for (const [tk, tr] of routes) {
+        if (tk === sk) continue
+        if (opts.sameArea !== false && tr.some((x) => x.zoneId !== sr[0].zoneId)) continue
+        const merged = [...tr]
+        const moved: Job[] = []
+        let ok = true, hop = 0
+        for (const j of sr) {
+          const prev = merged[merged.length - 1]
+          const gap = requiredGap(leg(prev, j, zones, cfg), cfg)
+          if (moved.length === 0) { hop = gap; if (gap > (opts.maxMergeDriveMinutes ?? 40)) { ok = false; break } }
+          const st = snapUp(Math.max(prev.end + gap * MIN, j.start > prev.end ? j.start : 0), grid)
+          const cand: Job = { ...j, start: st, end: st + (j.end - j.start) }
+          if (cand.end > dayEnd || !canAdd(merged, cand, probe, zones, cfg).ok) { ok = false; break }
+          merged.push(cand); moved.push(cand)
+        }
+        if (ok && (!best || hop < best.hop)) best = { key: tk, moved, hop }
+      }
+      if (best) { routes.get(best.key)!.push(...best.moved); routes.delete(sk) }
+      else { routes.delete(sk); for (const j of sr) leftOver.push({ job: orig.get(j.id)!, reasons: [`that route is only ${Math.round(span(sr))} minutes long, under the ${Math.round(opts.minMinutes / 6) / 10} hour minimum, and no other route that day can take it`] }) }
+    }
+    const keep = new Set<string>()
+    for (const [k, r] of routes) for (const j of r) {
+      keep.add(j.id); outRoute[j.id] = k
+      const o = orig.get(j.id)!
+      if (j.start !== o.start) outTimes[j.id] = { start: j.start, end: j.end }; else delete outTimes[j.id]
+    }
+    for (const r of m.values()) for (const j of r) if (!keep.has(j.id)) { delete outRoute[j.id]; delete outTimes[j.id] }
+  }
+  return { routeOf: outRoute, times: outTimes, leftOver }
+}
