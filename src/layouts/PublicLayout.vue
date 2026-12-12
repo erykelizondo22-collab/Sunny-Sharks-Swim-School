@@ -7,9 +7,7 @@
         <div class="flex items-center justify-between h-auto min-h-16 py-1">
           <router-link to="/" class="flex items-center gap-2" :aria-label="`${brandName} home`">
             <img v-if="logo" :src="logo.url" :alt="logo.alt || ''" class="w-auto max-w-[14rem] object-contain" :style="{ height: logoHeight + 'px' }" />
-            <svg v-else class="w-8 h-8 text-primary" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/>
-            </svg>
+            <img v-else src="/logo.svg" alt="" class="object-contain" :style="{ width: logoHeight + 'px', height: logoHeight + 'px' }" />
             <span v-if="!logo || content.nav.show_name_with_logo" class="font-heading font-bold text-xl text-text">{{ brandName }}</span>
           </router-link>
 
