@@ -93,10 +93,12 @@
         <div class="flex flex-wrap items-center gap-3 mb-4">
           <button type="button" class="btn-accent px-5 py-3" :disabled="!draftSource.length" @click="buildDraft">Build schedules from {{ draftSource.length }} lesson{{ draftSource.length === 1 ? '' : 's' }}</button>
           <button type="button" class="btn-primary px-5 py-3" :disabled="!draftDirty || savingDraft" @click="saveDraft">{{ savingDraft ? 'Saving…' : movedCount ? `Save schedules (moves ${movedCount} lesson time${movedCount === 1 ? '' : 's'})` : 'Save schedules' }}</button>
+          <button type="button" class="btn-outline px-5 py-3" :disabled="!draftSchedules.length || draftDirty" :title="draftDirty ? 'Save the schedules first' : ''" @click="autoPick">Pick best instructors</button>
+          <button type="button" class="btn-primary px-5 py-3" :disabled="draftDirty || busy === 'sch-all' || !pickedCount" @click="assignAllPicked">{{ busy === 'sch-all' ? 'Assigning…' : `Assign all picked schedules (${pickedCount})` }}</button>
           <span v-if="draftDirty" class="badge-warning">Not saved yet</span>
           <span v-else-if="draftPlans.length" class="badge-success">Saved</span>
           <span v-if="draftPlans.length" class="text-sm text-gray-600">{{ draftSchedules.length }} instructor schedule{{ draftSchedules.length === 1 ? '' : 's' }} for the month ({{ draftRouteCount }} needed on the busiest day) · longest wait {{ longestWait }} min</span>
-          <span v-if="draftPlans.length" class="text-sm text-gray-600">Paid waiting {{ draftTotals.wait }} min (~{{ money(draftTotals.waitCents) }}) · est. margin {{ money(draftTotals.margin) }}</span>
+          <span v-if="draftPlans.length" class="text-sm text-gray-600">Paid waiting {{ draftTotals.wait }} min (~{{ money(draftTotals.waitCents) }}) · est. margin {{ money(draftTotals.margin) }} (after {{ employerTaxPct }}% employer payroll taxes)</span>
         </div>
         <p v-if="!draftSource.length && !draftPlans.length" class="text-gray-600">No lessons without an instructor between {{ from }} and {{ to }}. Change the dates at the top to the month you want to plan.</p>
         <div v-if="draftLeft.length" class="card p-4 mb-4 border-yellow-300">
@@ -463,6 +465,7 @@ const draftTimes = ref<Record<string, { start: number; end: number }>>({})
 const draftStyle = ref<'stack' | 'keep'>('stack')
 const sameArea = ref(false)
 const draftGap = ref(20)
+const employerTaxPct = ref(7.65)   // employer Social Security + Medicare + unemployment, from Payroll settings (W-2 employees)
 const minDayMinutes = ref(120)
 const hoursRows = ref<HoursRow[]>([])
 function windowOf(date: string) {
@@ -484,7 +487,7 @@ const avgTravelRate = computed(() => {
 const draftTotals = computed(() => {
   let wait = 0, wage = 0, revenue = 0
   for (const p of draftPlans.value) { wait += p.stats.paidGapMinutes; wage += p.stats.wageCents; revenue += p.stats.revenueCents }
-  return { wait, waitCents: Math.round((wait * avgTravelRate.value) / 60), margin: revenue - wage }
+  return { wait, waitCents: Math.round((wait * avgTravelRate.value) / 60), margin: revenue - Math.round(wage * (1 + employerTaxPct.value / 100)) }
 })
 const draftWorkers = computed<Worker[]>(() => {
   const max = Math.max(0, ...Object.values(draftMap.value))
@@ -508,7 +511,7 @@ const draftSchedules = computed(() => {
     const zs = [...zc.entries()].sort((a, b) => b[1] - a[1]).map((e) => zoneLabel(data.value!, e[0]))
     const avg = Math.round(startSum / plans.length)
     const h = Math.floor(avg / 60), m = avg % 60
-    return { no, plans, days: plans.length, lessons, wait, margin: revenue - wage, marginPct: revenue ? Math.round(((revenue - wage) / revenue) * 100) : 0, areas: zs.length > 3 ? `${zs.slice(0, 3).join(', ')} +${zs.length - 3} more` : zs.join(', '), avgStartText: `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'} start` }
+    return { no, plans, days: plans.length, lessons, wait, margin: revenue - Math.round(wage * (1 + employerTaxPct.value / 100)), marginPct: revenue ? Math.round(((revenue - Math.round(wage * (1 + employerTaxPct.value / 100))) / revenue) * 100) : 0, areas: zs.length > 3 ? `${zs.slice(0, 3).join(', ')} +${zs.length - 3} more` : zs.join(', '), avgStartText: `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'} start` }
   })
 })
 const thinSchedules = computed(() => draftSchedules.value.filter((x) => x.lessons / x.days < 2).length)
@@ -532,24 +535,77 @@ function scheduleOptions(sc: DraftSchedule) {
   return (data.value?.workers ?? []).map((w) => ({ id: w.id, name: w.name, fits: sc.days - scheduleProblemsFor(sc, w.id).length }))
 }
 const scheduleProblems = (sc: DraftSchedule, who: string) => scheduleProblemsFor(sc, who)
+async function runAssign(sc: DraftSchedule, who: string) {
+  let done = 0, lessons = 0
+  const failed: string[] = []
+  for (const p of sc.plans) {
+    const { data: n, error: err } = await supabase.rpc('assign_route_day', { p_date: p.date, p_route: sc.no, p_instructor: who })
+    if (err) failed.push(`${dayText(p.date)}: ${err.message}`); else { done++; lessons += Number(n) || 0 }
+  }
+  return { done, lessons, failed }
+}
 async function assignSchedule(sc: DraftSchedule) {
   const key = `sch-${sc.no}`
   const who = routeChoice[key]
   if (!who) return
   error.value = ''; notice.value = ''; busy.value = key
-  let done = 0, lessons = 0
-  const failed: string[] = []
   try {
-    for (const p of sc.plans) {
-      const { data: n, error: err } = await supabase.rpc('assign_route_day', { p_date: p.date, p_route: sc.no, p_instructor: who })
-      if (err) failed.push(`${dayText(p.date)}: ${err.message}`); else { done++; lessons += Number(n) || 0 }
-    }
+    const { done, lessons, failed } = await runAssign(sc, who)
     notice.value = `Schedule ${sc.no}: ${done} of ${sc.days} days assigned to ${nameOf(who)} (${lessons} lesson${lessons === 1 ? '' : 's'}). Parents now see their instructor.`
     if (failed.length) error.value = `${failed.length} day${failed.length === 1 ? '' : 's'} could not be assigned and stay unassigned: ${failed.join('; ')}`
     delete routeChoice[key]
     await load(false)
   } catch (e: any) { error.value = e?.message ?? 'Could not assign this schedule' } finally { busy.value = '' }
 }
+/** For every schedule, choose the instructor who can take the most days (then the lowest pay), never double-booking one person on the same day. */
+function autoPick() {
+  if (!data.value) return
+  error.value = ''; notice.value = ''
+  const planned = new Map<string, Job[]>()
+  let picked = 0
+  const none: number[] = []
+  for (const sc of [...draftSchedules.value].sort((a, b) => b.lessons - a.lessons || a.no - b.no)) {
+    let best: { id: string; fits: number; rate: number; add: Job[] } | null = null
+    for (const w of data.value.workers) {
+      let fits = 0
+      const add: Job[] = []
+      for (const p of sc.plans) {
+        const list: Job[] = [...data.value.jobs.filter((j) => j.instructorId === w.id && j.date === p.date), ...(planned.get(w.id) ?? []).filter((j) => j.date === p.date)]
+        const mine: Job[] = []
+        let ok = true
+        for (const j of [...p.jobs].sort((a, b) => a.start - b.start)) {
+          if (!canAdd(list, j, w, data.value.zones, cfg).ok) { ok = false; break }
+          list.push(j); mine.push(j)
+        }
+        if (ok) { fits++; add.push(...mine) }
+      }
+      if (fits && (!best || fits > best.fits || (fits === best.fits && w.rateCents < best.rate))) best = { id: w.id, fits, rate: w.rateCents, add }
+    }
+    if (best) { routeChoice[`sch-${sc.no}`] = best.id; planned.set(best.id, [...(planned.get(best.id) ?? []), ...best.add]); picked++ } else none.push(sc.no)
+  }
+  notice.value = `Picked an instructor for ${picked} schedule${picked === 1 ? '' : 's'}. Check the choices, change any you like, then press “Assign all picked schedules”.${none.length ? ` No instructor can take Schedule ${none.join(', ')}: check their availability.` : ''}`
+}
+async function assignAllPicked() {
+  const list = draftSchedules.value.filter((sc) => routeChoice[`sch-${sc.no}`])
+  if (!list.length) return
+  if (!window.confirm(`Assign ${list.length} schedule${list.length === 1 ? '' : 's'} to the chosen instructors? Parents will see their instructor.`)) return
+  error.value = ''; notice.value = ''; busy.value = 'sch-all'
+  let days = 0, lessons = 0
+  const failed: string[] = []
+  try {
+    for (const sc of list) {
+      const who = routeChoice[`sch-${sc.no}`]
+      const r = await runAssign(sc, who)
+      days += r.done; lessons += r.lessons
+      failed.push(...r.failed.map((f) => `Schedule ${sc.no}, ${f}`))
+      delete routeChoice[`sch-${sc.no}`]
+    }
+    notice.value = `Assigned ${lessons} lesson${lessons === 1 ? '' : 's'} across ${days} schedule-day${days === 1 ? '' : 's'}.`
+    if (failed.length) error.value = `${failed.length} day${failed.length === 1 ? '' : 's'} could not be assigned and stay unassigned: ${failed.join('; ')}`
+    await load(false)
+  } catch (e: any) { error.value = e?.message ?? 'Could not assign the schedules' } finally { busy.value = '' }
+}
+const pickedCount = computed(() => draftSchedules.value.filter((sc) => routeChoice[`sch-${sc.no}`]).length)
 const pickedDay = reactive<Record<number, string>>({})
 /** Month grid (Mon-Sun weeks) covering the planned dates, with this schedule's day on each date it works */
 function calendarWeeks(sc: DraftSchedule) {
@@ -702,6 +758,9 @@ async function load(showSpinner = true) {
     data.value = await loadPlanData(from.value, to.value)
     const oh = await supabase.from('operating_hours').select('start_date, end_date, weekday, open_time, close_time')
     hoursRows.value = (oh.data ?? []) as HoursRow[]
+    const ps = await supabase.from('payroll_settings').select('settings').eq('id', true).maybeSingle()
+    const emp = (ps.data?.settings as any)?.employee
+    if (emp) employerTaxPct.value = (Number(emp.employer_fica_pct ?? 7.65) || 0) + (Number(emp.employer_unemployment_pct ?? 0) || 0)
     cfg.changeoverMinutes = data.value.bufferMinutes
     cfg.startGridMinutes = data.value.startGridMinutes
     suggested.value = false; proposals.value = []
