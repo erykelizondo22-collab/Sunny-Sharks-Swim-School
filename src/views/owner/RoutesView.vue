@@ -109,6 +109,7 @@
           <div v-for="sc in draftSchedules" :key="sc.no" class="card p-4">
             <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-2">
               <h3 class="font-semibold text-lg">Schedule {{ sc.no }}</h3>
+              <span class="font-semibold text-lg" :class="sc.margin >= 0 ? 'text-green-700' : 'text-red-600'">{{ money(sc.margin) }} margin<span class="text-sm font-normal text-gray-500"> ({{ sc.marginPct }}%)</span></span>
               <span class="text-sm text-gray-600">{{ sc.days }} day{{ sc.days === 1 ? '' : 's' }} · {{ sc.lessons }} lesson{{ sc.lessons === 1 ? '' : 's' }} · about {{ sc.avgStartText }} · {{ sc.areas }}</span>
               <span v-if="sc.wait" class="text-xs text-gray-500">{{ sc.wait }} min paid waiting in total</span>
             </div>
@@ -502,12 +503,12 @@ const draftSchedules = computed(() => {
   return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([no, plans]) => {
     plans.sort((a, b) => a.date.localeCompare(b.date))
     const zc = new Map<string, number>()
-    let lessons = 0, wait = 0, startSum = 0
-    for (const p of plans) { wait += p.stats.paidGapMinutes; lessons += p.jobs.length; startSum += etDayMinutes(p.jobs[0].start).minutes; for (const j of p.jobs) zc.set(j.zoneId, (zc.get(j.zoneId) ?? 0) + 1) }
+    let lessons = 0, wait = 0, startSum = 0, revenue = 0, wage = 0
+    for (const p of plans) { revenue += p.stats.revenueCents; wage += p.stats.wageCents; wait += p.stats.paidGapMinutes; lessons += p.jobs.length; startSum += etDayMinutes(p.jobs[0].start).minutes; for (const j of p.jobs) zc.set(j.zoneId, (zc.get(j.zoneId) ?? 0) + 1) }
     const zs = [...zc.entries()].sort((a, b) => b[1] - a[1]).map((e) => zoneLabel(data.value!, e[0]))
     const avg = Math.round(startSum / plans.length)
     const h = Math.floor(avg / 60), m = avg % 60
-    return { no, plans, days: plans.length, lessons, wait, areas: zs.length > 3 ? `${zs.slice(0, 3).join(', ')} +${zs.length - 3} more` : zs.join(', '), avgStartText: `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'} start` }
+    return { no, plans, days: plans.length, lessons, wait, margin: revenue - wage, marginPct: revenue ? Math.round(((revenue - wage) / revenue) * 100) : 0, areas: zs.length > 3 ? `${zs.slice(0, 3).join(', ')} +${zs.length - 3} more` : zs.join(', '), avgStartText: `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'} start` }
   })
 })
 const thinSchedules = computed(() => draftSchedules.value.filter((x) => x.lessons / x.days < 2).length)
