@@ -265,7 +265,7 @@
 
 <script setup lang="ts">
 import BufferSetting from '@/components/BufferSetting.vue'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { supabase } from '@/utils/supabase'
 import DayRoute from '@/components/DayRoute.vue'
@@ -287,7 +287,9 @@ const data = ref<PlanData | null>(null)
 const loading = ref(true)
 const error = ref('')
 const notice = ref('')
-const tab = ref<(typeof TABS)[number]['id']>('draft')
+const qTab = typeof route.query.tab === 'string' ? route.query.tab : ''
+const tab = ref<(typeof TABS)[number]['id']>((TABS.find((t) => t.id === qTab)?.id ?? 'draft') as (typeof TABS)[number]['id'])
+watch(() => route.query.tab, (v) => { const t = TABS.find((x) => x.id === v); if (t) tab.value = t.id })
 const priority = ref(50)
 const cfg = reactive({ ...DEFAULT_ROUTING })
 function onBuffer(n: number, grid?: number) { cfg.changeoverMinutes = n; if (grid) cfg.startGridMinutes = grid; suggested.value = false; proposals.value = []; notice.value = `Settings saved. Run “Suggest the best assignments” again to use it.` }
