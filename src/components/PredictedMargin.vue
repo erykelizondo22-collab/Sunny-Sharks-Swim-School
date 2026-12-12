@@ -20,7 +20,7 @@
         <div class="card p-5"><p class="text-sm text-gray-500">Booked lessons</p><p class="text-3xl font-bold mt-1">{{ totals.lessons }}</p></div>
         <div class="card p-5"><p class="text-sm text-gray-500">Predicted revenue</p><p class="text-3xl font-bold mt-1">{{ money(totals.revenue) }}</p></div>
         <div class="card p-5"><p class="text-sm text-gray-500">Card fees (Stripe)</p><p class="text-3xl font-bold mt-1">{{ money(totals.fees) }}</p></div>
-        <div class="card p-5"><p class="text-sm text-gray-500">Instructor cost</p><p class="text-3xl font-bold mt-1">{{ money(totals.cost) }}</p><p class="text-xs text-gray-500 mt-1">incl. {{ taxPct }}% employer taxes</p></div>
+        <div class="card p-5"><p class="text-sm text-gray-500">Instructor cost</p><p class="text-3xl font-bold mt-1">{{ money(totals.cost) }}</p><p class="text-xs text-gray-500 mt-1">{{ money(totals.pay) }} lessons + {{ money(totals.drive) }} driving + {{ money(totals.tax) }} taxes</p></div>
         <div class="card p-5">
           <p class="text-sm text-gray-500">Predicted margin</p>
           <p class="text-3xl font-bold mt-1" :class="totals.margin < 0 ? 'text-red-600' : 'text-green-700'">{{ money(totals.margin) }}</p>
@@ -31,7 +31,7 @@
       <div class="card overflow-x-auto">
         <table class="w-full text-sm">
           <thead class="bg-gray-50 text-left text-gray-600">
-            <tr><th class="p-3">Month</th><th class="p-3 text-right">Lessons</th><th class="p-3 text-right">Revenue</th><th class="p-3 text-right">Card fees</th><th class="p-3 text-right">Instructor cost</th><th class="p-3 text-right">Margin</th><th class="p-3 text-right">%</th></tr>
+            <tr><th class="p-3">Month</th><th class="p-3 text-right">Lessons</th><th class="p-3 text-right">Revenue</th><th class="p-3 text-right">Card fees</th><th class="p-3 text-right">Lesson pay</th><th class="p-3 text-right">Driving/waiting</th><th class="p-3 text-right">Employer taxes</th><th class="p-3 text-right">Margin</th><th class="p-3 text-right">%</th></tr>
           </thead>
           <tbody>
             <tr v-for="m in months" :key="m.key" class="border-t border-gray-100">
@@ -39,7 +39,9 @@
               <td class="p-3 text-right">{{ m.lessons }}</td>
               <td class="p-3 text-right">{{ money(m.revenue) }}</td>
               <td class="p-3 text-right">{{ money(m.fees) }}</td>
-              <td class="p-3 text-right">{{ money(m.cost) }}</td>
+              <td class="p-3 text-right">{{ money(m.pay) }}</td>
+              <td class="p-3 text-right">{{ money(m.drive) }}</td>
+              <td class="p-3 text-right">{{ money(m.tax) }}</td>
               <td class="p-3 text-right font-semibold" :class="m.margin < 0 ? 'text-red-600' : 'text-green-700'">{{ money(m.margin) }}</td>
               <td class="p-3 text-right">{{ m.pct }}%</td>
             </tr>
@@ -48,7 +50,7 @@
       </div>
       <p class="text-xs text-gray-500 mt-3">
         Revenue per lesson is the package price divided by its lessons. Card fees are 2.9% + 30¢ on each package paid online, spread across its lessons.
-        Instructor cost is lesson time at the instructor’s hourly rate, plus the driving/waiting minutes above at their travel rate, plus employer payroll taxes.
+        Lesson pay is 30 minutes per lesson at the instructor’s hourly rate (so 5 lessons at $20/hr = $50). Driving/waiting is an estimate: the minutes above at their travel rate. Employer taxes ({{ taxPct }}%) are added on top of both.
         {{ assigned }} of {{ totals.lessons }} lessons have an instructor; the rest use the average rate of your active instructors ({{ money(avgRate) }}/hr). This is an estimate: real driving time depends on how routes are built.
       </p>
     </template>
@@ -125,32 +127,35 @@ const rows = computed(() => bookings.value.map((b) => {
   const hourly = ins?.hourly_rate_cents ?? avgRate.value
   const travel = ins ? (ins.travel_rate_cents ?? ins.hourly_rate_cents) : avgTravel.value
   const minutes = Math.max(0, (new Date(b.scheduled_end).getTime() - new Date(b.scheduled_start).getTime()) / 60000)
-  const wage = (hourly * minutes + travel * Math.max(0, driveMin.value || 0)) / 60
-  const cost = Math.round(wage * (1 + taxPct.value / 100))
-  return { day: dateET(b.scheduled_start), revenue, fees, cost }
+  const pay = Math.round((hourly * minutes) / 60)
+  const drive = Math.round((travel * Math.max(0, driveMin.value || 0)) / 60)
+  const tax = Math.round((pay + drive) * (taxPct.value / 100))
+  return { day: dateET(b.scheduled_start), revenue, fees, pay, drive, tax }
 }))
 
 const pctOf = (margin: number, revenue: number) => (revenue > 0 ? Math.round((margin / revenue) * 1000) / 10 : 0)
 const months = computed(() => {
-  const map = new Map<string, { key: string; title: string; lessons: number; revenue: number; fees: number; cost: number; margin: number; pct: number }>()
+  const map = new Map<string, { key: string; title: string; lessons: number; revenue: number; fees: number; pay: number; drive: number; tax: number; cost: number; margin: number; pct: number }>()
   for (const r of rows.value) {
     const key = r.day.slice(0, 7)
     let m = map.get(key)
     if (!m) {
-      m = { key, title: new Date(`${r.day}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }), lessons: 0, revenue: 0, fees: 0, cost: 0, margin: 0, pct: 0 }
+      m = { key, title: new Date(`${r.day}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }), lessons: 0, revenue: 0, fees: 0, pay: 0, drive: 0, tax: 0, cost: 0, margin: 0, pct: 0 }
       map.set(key, m)
     }
-    m.lessons++; m.revenue += r.revenue; m.fees += r.fees; m.cost += r.cost
+    m.lessons++; m.revenue += r.revenue; m.fees += r.fees; m.pay += r.pay; m.drive += r.drive; m.tax += r.tax
   }
   return [...map.values()].sort((a, b) => a.key.localeCompare(b.key)).map((m) => {
-    const margin = m.revenue - m.fees - m.cost
-    return { ...m, margin, pct: pctOf(margin, m.revenue) }
+    const cost = m.pay + m.drive + m.tax
+    const margin = m.revenue - m.fees - cost
+    return { ...m, cost, margin, pct: pctOf(margin, m.revenue) }
   })
 })
 const totals = computed(() => {
-  const t = months.value.reduce((a, m) => ({ lessons: a.lessons + m.lessons, revenue: a.revenue + m.revenue, fees: a.fees + m.fees, cost: a.cost + m.cost }), { lessons: 0, revenue: 0, fees: 0, cost: 0 })
-  const margin = t.revenue - t.fees - t.cost
-  return { ...t, margin, pct: pctOf(margin, t.revenue) }
+  const t = months.value.reduce((a, m) => ({ lessons: a.lessons + m.lessons, revenue: a.revenue + m.revenue, fees: a.fees + m.fees, pay: a.pay + m.pay, drive: a.drive + m.drive, tax: a.tax + m.tax }), { lessons: 0, revenue: 0, fees: 0, pay: 0, drive: 0, tax: 0 })
+  const cost = t.pay + t.drive + t.tax
+  const margin = t.revenue - t.fees - cost
+  return { ...t, cost, margin, pct: pctOf(margin, t.revenue) }
 })
 
 onMounted(load)
