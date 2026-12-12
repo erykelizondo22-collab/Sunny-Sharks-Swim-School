@@ -3,11 +3,7 @@
     <div class="flex flex-wrap items-end justify-between gap-4 mb-3">
       <div>
         <h2 id="pm-h" class="text-xl font-semibold">Predicted margin from booked lessons</h2>
-        <p class="text-sm text-gray-600">Upcoming lessons that are pending or confirmed, before they happen.</p>
-      </div>
-      <div>
-        <label class="label" for="pm-drive">Driving/waiting per lesson (minutes)</label>
-        <input id="pm-drive" v-model.number="driveMin" type="number" min="0" max="120" class="input w-32" />
+        <p class="text-sm text-gray-600">Upcoming lessons that are pending or confirmed. Instructors are paid from their first lesson’s start to their last lesson’s end each day.</p>
       </div>
     </div>
 
@@ -20,7 +16,7 @@
         <div class="card p-5"><p class="text-sm text-gray-500">Booked lessons</p><p class="text-3xl font-bold mt-1">{{ totals.lessons }}</p></div>
         <div class="card p-5"><p class="text-sm text-gray-500">Predicted revenue</p><p class="text-3xl font-bold mt-1">{{ money(totals.revenue) }}</p></div>
         <div class="card p-5"><p class="text-sm text-gray-500">Card fees (Stripe)</p><p class="text-3xl font-bold mt-1">{{ money(totals.fees) }}</p></div>
-        <div class="card p-5"><p class="text-sm text-gray-500">Instructor cost</p><p class="text-3xl font-bold mt-1">{{ money(totals.cost) }}</p><p class="text-xs text-gray-500 mt-1">{{ money(totals.pay) }} lessons + {{ money(totals.drive) }} driving + {{ money(totals.tax) }} taxes</p></div>
+        <div class="card p-5"><p class="text-sm text-gray-500">Instructor cost</p><p class="text-3xl font-bold mt-1">{{ money(totals.cost) }}</p><p class="text-xs text-gray-500 mt-1">{{ money(totals.pay) }} lessons + {{ money(totals.drive) }} gaps + {{ money(totals.tax) }} taxes</p></div>
         <div class="card p-5">
           <p class="text-sm text-gray-500">Predicted margin</p>
           <p class="text-3xl font-bold mt-1" :class="totals.margin < 0 ? 'text-red-600' : 'text-green-700'">{{ money(totals.margin) }}</p>
@@ -31,7 +27,7 @@
       <div class="card overflow-x-auto">
         <table class="w-full text-sm">
           <thead class="bg-gray-50 text-left text-gray-600">
-            <tr><th class="p-3">Month</th><th class="p-3 text-right">Lessons</th><th class="p-3 text-right">Revenue</th><th class="p-3 text-right">Card fees</th><th class="p-3 text-right">Lesson pay</th><th class="p-3 text-right">Driving/waiting</th><th class="p-3 text-right">Employer taxes</th><th class="p-3 text-right">Margin</th><th class="p-3 text-right">%</th></tr>
+            <tr><th class="p-3">Month</th><th class="p-3 text-right">Lessons</th><th class="p-3 text-right">Revenue</th><th class="p-3 text-right">Card fees</th><th class="p-3 text-right">Lesson pay</th><th class="p-3 text-right">Paid gaps</th><th class="p-3 text-right">Employer taxes</th><th class="p-3 text-right">Margin</th><th class="p-3 text-right">%</th></tr>
           </thead>
           <tbody>
             <tr v-for="m in months" :key="m.key" class="border-t border-gray-100">
@@ -50,8 +46,9 @@
       </div>
       <p class="text-xs text-gray-500 mt-3">
         Revenue per lesson is the package price divided by its lessons. Card fees are 2.9% + 30¢ on each package paid online, spread across its lessons.
-        Lesson pay is 30 minutes per lesson at the instructor’s hourly rate (so 5 lessons at $20/hr = $50). Driving/waiting is an estimate: the minutes above at their travel rate. Employer taxes ({{ taxPct }}%) are added on top of both.
-        {{ assigned }} of {{ totals.lessons }} lessons have an instructor; the rest use the average rate of your active instructors ({{ money(avgRate) }}/hr). This is an estimate: real driving time depends on how routes are built.
+        Lesson pay is the lesson time at the instructor’s hourly rate. An instructor is paid from the start of their first lesson to the end of their last one each day, so a day with a single lesson is paid for just that lesson, with no driving before or after it.
+        Time between lessons in a day is paid at their travel rate when it is under {{ unpaidBreak }} minutes; a longer break is unpaid. Employer taxes ({{ taxPct }}%) are added on top.
+        {{ assigned }} of {{ totals.lessons }} lessons have an instructor. The rest use the average rate of your active instructors ({{ money(avgRate) }}/hr) and are grouped by area and day as if one instructor took them. Real gaps depend on how routes are built.
       </p>
     </template>
   </section>
@@ -62,7 +59,8 @@ import { computed, onMounted, ref } from 'vue'
 import { supabase } from '@/utils/supabase'
 import { dateET, money } from '@/utils/format'
 
-const driveMin = ref(10)
+const unpaidBreak = ref(30)
+const payGaps = ref(true)
 const loading = ref(true)
 const error = ref('')
 const taxPct = ref(7.65)
@@ -90,7 +88,7 @@ async function load() {
   try {
     const now = new Date().toISOString()
     const [b, c, p, i, s] = await Promise.all([
-      fetchAll((f, t) => supabase.from('bookings').select('id, scheduled_start, scheduled_end, instructor_id, credit_id').in('status', ['pending', 'confirmed']).gte('scheduled_start', now).order('scheduled_start').range(f, t)),
+      fetchAll((f, t) => supabase.from('bookings').select('id, scheduled_start, scheduled_end, instructor_id, credit_id, route_no, zone_id').in('status', ['pending', 'confirmed']).gte('scheduled_start', now).order('scheduled_start').range(f, t)),
       fetchAll((f, t) => supabase.from('client_credits').select('id, package_id, stripe_checkout_session_id').order('id').range(f, t)),
       supabase.from('packages').select('id, price_cents, lesson_count'),
       supabase.from('instructor_profiles').select('id, hourly_rate_cents, travel_rate_cents, is_active'),
@@ -102,6 +100,9 @@ async function load() {
     instructors.value = Object.fromEntries((i.data ?? []).map((x: any) => [x.id, x]))
     const emp = (s.data as any)?.settings?.employee ?? {}
     taxPct.value = Number(emp.employer_fica_pct ?? 7.65) + Number(emp.employer_unemployment_pct ?? 0)
+    const pay = (s.data as any)?.settings?.pay ?? {}
+    unpaidBreak.value = Number(pay.unpaid_break_minutes ?? 30)
+    payGaps.value = pay.pay_gaps !== false
   } catch (e: any) {
     error.value = e?.message ?? 'Could not load booked lessons'
   } finally {
@@ -117,21 +118,32 @@ const avgTravel = computed(() => {
 })
 const assigned = computed(() => bookings.value.filter((b) => b.instructor_id && instructors.value[b.instructor_id]).length)
 
-const rows = computed(() => bookings.value.map((b) => {
-  const cr = credits.value[b.credit_id]
-  const pk = cr ? packages.value[cr.package_id] : null
-  const n = Math.max(1, Number(pk?.lesson_count ?? 1))
-  const revenue = pk ? Math.round(pk.price_cents / n) : 0
-  const fees = pk && cr?.stripe_checkout_session_id ? Math.round((pk.price_cents * 0.029 + 30) / n) : 0
-  const ins = b.instructor_id ? instructors.value[b.instructor_id] : null
-  const hourly = ins?.hourly_rate_cents ?? avgRate.value
-  const travel = ins ? (ins.travel_rate_cents ?? ins.hourly_rate_cents) : avgTravel.value
-  const minutes = Math.max(0, (new Date(b.scheduled_end).getTime() - new Date(b.scheduled_start).getTime()) / 60000)
-  const pay = Math.round((hourly * minutes) / 60)
-  const drive = Math.round((travel * Math.max(0, driveMin.value || 0)) / 60)
-  const tax = Math.round((pay + drive) * (taxPct.value / 100))
-  return { day: dateET(b.scheduled_start), revenue, fees, pay, drive, tax }
-}))
+const rows = computed(() => {
+  // A "workday" is one instructor (or, until one is assigned, one route or area) on one date
+  const dayKey = (b: Row) => `${b.instructor_id ?? (b.route_no ? `route-${b.route_no}` : `zone-${b.zone_id}`)}|${dateET(b.scheduled_start)}`
+  const sorted = [...bookings.value].sort((a, b) => dayKey(a).localeCompare(dayKey(b)) || a.scheduled_start.localeCompare(b.scheduled_start))
+  let prev: Row | null = null
+  return sorted.map((b) => {
+    const cr = credits.value[b.credit_id]
+    const pk = cr ? packages.value[cr.package_id] : null
+    const n = Math.max(1, Number(pk?.lesson_count ?? 1))
+    const revenue = pk ? Math.round(pk.price_cents / n) : 0
+    const fees = pk && cr?.stripe_checkout_session_id ? Math.round((pk.price_cents * 0.029 + 30) / n) : 0
+    const ins = b.instructor_id ? instructors.value[b.instructor_id] : null
+    const hourly = ins?.hourly_rate_cents ?? avgRate.value
+    const travel = ins ? (ins.travel_rate_cents ?? ins.hourly_rate_cents) : avgTravel.value
+    const minutes = Math.max(0, (new Date(b.scheduled_end).getTime() - new Date(b.scheduled_start).getTime()) / 60000)
+    // Time since this workday's previous lesson ended: paid when short, unpaid break when long.
+    // The first lesson of a day has no gap, so nothing is paid for getting there.
+    const gap = prev && dayKey(prev) === dayKey(b) ? (new Date(b.scheduled_start).getTime() - new Date(prev.scheduled_end).getTime()) / 60000 : 0
+    prev = b
+    const paidGap = payGaps.value && gap > 0 && gap < unpaidBreak.value ? gap : 0
+    const pay = Math.round((hourly * minutes) / 60)
+    const drive = Math.round((travel * paidGap) / 60)
+    const tax = Math.round((pay + drive) * (taxPct.value / 100))
+    return { day: dateET(b.scheduled_start), revenue, fees, pay, drive, tax }
+  })
+})
 
 const pctOf = (margin: number, revenue: number) => (revenue > 0 ? Math.round((margin / revenue) * 1000) / 10 : 0)
 const months = computed(() => {
