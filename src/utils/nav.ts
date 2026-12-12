@@ -52,11 +52,10 @@ export const OWNER_NAV: NavSet = {
   primary: [
     { to: '/owner/dashboard', label: 'Home', icon: I.home },
     { to: '/owner/lessons', label: 'Lessons', icon: I.calendar },
-    { to: '/owner/routes?tab=draft', label: 'Routes', icon: I.map },
+    { to: '/owner/routes', label: 'Routes', icon: I.map },
     { to: '/owner/clients', label: 'Clients', icon: I.users },
   ],
   more: [
-    { to: '/owner/routes?tab=assign', label: 'Routes & Scheduling', icon: I.map },
     { to: '/owner/availability', label: 'Instructor Availability', icon: I.clock },
     { to: '/owner/instructors', label: 'Instructors', icon: I.user },
     { to: '/owner/pools', label: 'Pools & Hiring', icon: I.users },
