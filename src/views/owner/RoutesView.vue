@@ -78,12 +78,15 @@
       <section v-show="tab === 'draft'">
         <p class="text-gray-600 max-w-3xl mb-4">Build the routes first, then pick an instructor for each one. Lessons that have no instructor yet are grouped into Route 1, Route 2 and so on for each day, keeping each route in one area with no impossible drives. Parents keep seeing “This lesson has not been assigned an instructor yet” until you attach an instructor to a route.</p>
         <div class="flex flex-wrap items-end gap-4 mb-4">
+          <div><label class="label" for="dr-style">How to build routes</label>
+            <select id="dr-style" v-model="draftStyle" class="input min-w-[18rem]"><option value="stack">Full schedules: A-B-C-D-E-F from opening time (lesson times change)</option><option value="keep">Keep the times parents picked (only small moves)</option></select></div>
           <div><label class="label" for="dr-gap">Longest wait between lessons</label>
             <select id="dr-gap" v-model.number="draftGap" class="input"><option :value="15">15 minutes</option><option :value="20">20 minutes</option><option :value="30">30 minutes</option><option :value="45">45 minutes</option></select></div>
-          <div><label class="label" for="dr-shift">Move lesson times by up to</label>
+          <div v-if="draftStyle === 'keep'"><label class="label" for="dr-shift">Move lesson times by up to</label>
             <select id="dr-shift" v-model.number="draftShift" class="input"><option :value="0">Don’t move times</option><option :value="15">15 minutes</option><option :value="30">30 minutes</option><option :value="45">45 minutes</option><option :value="60">60 minutes</option></select></div>
         </div>
-        <p class="text-xs text-gray-500 mb-3 max-w-3xl">Routes are built for the lowest cost: waiting between lessons is paid time (a gap of 30 minutes or more counts as an unpaid break), and every extra route means another instructor, so lessons are chained to cut both. A lesson only follows another if the wait is within the limit (drive time and buffer are always included). Allowing times to move lets routes stack tighter; moved lessons are marked, and nothing changes for parents until you press Save.</p>
+        <p v-if="draftStyle === 'stack'" class="text-xs text-gray-600 mb-3 max-w-3xl"><strong>Full schedules</strong> rebuild each day into the fewest routes: every route starts when the school opens and runs lesson after lesson, nearby areas together, with only the drive and buffer between lessons. That changes lesson times, so parents see the new time after you save (their lesson is still “requested” until an instructor is assigned). Areas too far apart for a short drive become separate routes.</p>
+        <p v-else class="text-xs text-gray-500 mb-3 max-w-3xl">Routes are built for the lowest cost: waiting between lessons is paid time (a gap of 30 minutes or more counts as an unpaid break), and every extra route means another instructor, so lessons are chained to cut both. A lesson only follows another if the wait is within the limit (drive time and buffer are always included). Allowing times to move lets routes stack tighter; moved lessons are marked, and nothing changes for parents until you press Save.</p>
         <div class="flex flex-wrap items-center gap-3 mb-4">
           <button type="button" class="btn-accent px-5 py-3" :disabled="!draftSource.length" @click="buildDraft">Build routes from {{ draftSource.length }} lesson{{ draftSource.length === 1 ? '' : 's' }}</button>
           <button type="button" class="btn-primary px-5 py-3" :disabled="!draftDirty || savingDraft" @click="saveDraft">{{ savingDraft ? 'Saving…' : movedCount ? `Save routes (moves ${movedCount} lesson time${movedCount === 1 ? '' : 's'})` : 'Save routes' }}</button>
@@ -278,9 +281,10 @@ import { useRoute } from 'vue-router'
 import { supabase } from '@/utils/supabase'
 import DayRoute from '@/components/DayRoute.vue'
 import { workRules } from '@/utils/rules'
+import { windowsOn, type HoursRow } from '@/utils/slots'
 import { loadGoogleLegs } from '@/utils/googleLegs'
 import { buildDayPlans, loadPlanData, summarizePlan, zoneLabel, type DayPlan, type PlanData, type PlanJob } from '@/utils/planData'
-import { DEFAULT_ROUTING, bestPlacement, canAdd, dayCost, draftRoutes, findOpenSlots, optimizeAssignments, whyNoPlacement, type Job, type Worker } from '@/utils/routing'
+import { DEFAULT_ROUTING, bestPlacement, canAdd, dayCost, draftRoutes, findOpenSlots, optimizeAssignments, stackDays, whyNoPlacement, type Job, type Worker } from '@/utils/routing'
 import { addDays, dateET, etToIso, fmtDateTime, fmtTime, label, money, statusBadge, todayET } from '@/utils/format'
 
 const TABS = [{ id: 'draft', label: 'Draft routes' }, { id: 'assign', label: 'Assign lessons' }, { id: 'days', label: 'Day routes' }, { id: 'slots', label: 'Open slots to fill' }] as const
@@ -424,7 +428,13 @@ function suggest() {
 // ---- Draft routes (before any instructor is chosen) ----
 const draftMap = ref<Record<string, number>>({})
 const draftTimes = ref<Record<string, { start: number; end: number }>>({})
+const draftStyle = ref<'stack' | 'keep'>('stack')
 const draftGap = ref(20)
+const hoursRows = ref<HoursRow[]>([])
+function windowOf(date: string) {
+  const w = windowsOn(hoursRows.value, date)
+  return w.length ? { open: Math.min(...w.map((x) => x.open)), close: Math.max(...w.map((x) => x.close)) } : null
+}
 const draftShift = ref(30)
 const origStart = (id: string) => data.value!.jobs.find((x) => x.id === id)!.start
 const movedCount = computed(() => Object.keys(draftTimes.value).length)
@@ -474,11 +484,15 @@ function loadSavedDraft() {
 function buildDraft() {
   if (!data.value) return
   error.value = ''; notice.value = ''
-  const res = draftRoutes(draftSource.value, data.value.zones, cfg, { rules: workRules('adult', data.value.breakRule), maxGapMinutes: draftGap.value, shiftMinutes: draftShift.value, travelRateCents: avgTravelRate.value })
+  const rules = workRules('adult', data.value.breakRule)
+  const res = draftStyle.value === 'stack'
+    ? stackDays(draftSource.value, data.value.zones, cfg, { windowOf, rules, maxGapMinutes: draftGap.value })
+    : draftRoutes(draftSource.value, data.value.zones, cfg, { rules, maxGapMinutes: draftGap.value, shiftMinutes: draftShift.value, travelRateCents: avgTravelRate.value })
   draftMap.value = res.routeOf; draftTimes.value = res.times; draftLeft.value = res.leftOver; draftDirty.value = true
   for (const k of Object.keys(routeChoice)) delete routeChoice[k]
 }
 async function saveDraft() {
+  if (movedCount.value && !window.confirm(`This changes the time of ${movedCount.value} lesson${movedCount.value === 1 ? '' : 's'} that parents requested. Parents will see the new time. Save these routes?`)) return
   error.value = ''; notice.value = ''; savingDraft.value = true
   try {
     const routes = Object.entries(draftMap.value).map(([id, route_no]) => ({ id, route_no, ...(draftTimes.value[id] ? { start: iso(draftTimes.value[id].start) } : {}) }))
@@ -600,6 +614,8 @@ async function load(showSpinner = true) {
   error.value = showSpinner ? '' : error.value
   try {
     data.value = await loadPlanData(from.value, to.value)
+    const oh = await supabase.from('operating_hours').select('start_date, end_date, weekday, open_time, close_time')
+    hoursRows.value = (oh.data ?? []) as HoursRow[]
     cfg.changeoverMinutes = data.value.bufferMinutes
     cfg.startGridMinutes = data.value.startGridMinutes
     suggested.value = false; proposals.value = []

@@ -667,3 +667,88 @@ export function draftRoutes(
   }
   return { routeOf, times, leftOver, longestGapMinutes: Math.round(longest) }
 }
+
+/** The instant (ms) that is `minutes` after midnight Eastern on `date` (YYYY-MM-DD). */
+function minutesToMsOnDate(date: string, minutes: number): number {
+  const [y, m, d] = date.split('-').map(Number)
+  const noon = Date.UTC(y, m - 1, d, 17)
+  return noon - etDayMinutes(noon).minutes * MIN + minutes * MIN
+}
+
+/**
+ * Full back-to-back schedules: rebuild each day's lessons into the fewest routes that run A-B-C-D-E-F from opening time, each stop a short
+ * drive from the last, ordered through the areas so there is almost no waiting. Lesson times are re-set (shown as moved until saved),
+ * always inside the day's open hours (`windowOf(date)`, minutes after midnight, Eastern), with the daily maximum and legal limits (`rules`) respected.
+ */
+export function stackDays(
+  jobs: Job[], zones: Map<string, ZoneGeo>, cfg: RoutingConfig,
+  opts: { windowOf: (date: string) => { open: number; close: number } | null; maxDaily?: number; rules?: WorkRules; maxGapMinutes?: number },
+): { routeOf: Record<string, number>; times: Record<string, { start: number; end: number }>; leftOver: { job: Job; reasons: string[] }[]; longestGapMinutes: number } {
+  const grid = cfg.startGridMinutes ?? 5
+  const probe: Worker = { id: 'draft', name: 'draft', rateCents: 0, mileCents: 0, maxDaily: opts.maxDaily ?? 12, rules: opts.rules }
+  const routeOf: Record<string, number> = {}
+  const times: Record<string, { start: number; end: number }> = {}
+  const leftOver: { job: Job; reasons: string[] }[] = []
+  let longest = 0
+  const byDate = new Map<string, Job[]>()
+  for (const j of jobs) (byDate.get(j.date) ?? byDate.set(j.date, []).get(j.date)!).push(j)
+
+  for (const [date, list] of byDate) {
+    const win = opts.windowOf(date)
+    if (!win) { for (const j of list) leftOver.push({ job: j, reasons: ['the school is closed that day'] }); continue }
+    const dayStart = minutesToMsOnDate(date, win.open), dayEnd = minutesToMsOnDate(date, win.close)
+    // Walk the areas nearest-neighbour from the first area on the map, so neighbouring areas end up in the same route
+    const zoneIds = [...new Set(list.map((j) => j.zoneId))]
+    const zd = (a: string, b: string) => zoneMinutes(a, b, zones, cfg)
+    const order: string[] = []
+    let cur = [...zoneIds].sort((a, b) => ((zones.get(a)?.lat ?? 0) + (zones.get(a)?.lng ?? 0)) - ((zones.get(b)?.lat ?? 0) + (zones.get(b)?.lng ?? 0)))[0]
+    const left = new Set(zoneIds)
+    while (cur !== undefined) {
+      order.push(cur); left.delete(cur)
+      cur = [...left].sort((a, b) => zd(order[order.length - 1], a) - zd(order[order.length - 1], b) || a.localeCompare(b))[0]
+    }
+    const seq = [...list].sort((a, b) => order.indexOf(a.zoneId) - order.indexOf(b.zoneId) || a.start - b.start || a.id.localeCompare(b.id))
+
+    // Areas too far apart for a short hop start a new route; each cluster is then split into routes that fit the open hours
+    const maxGap = opts.maxGapMinutes ?? 20
+    const clusters: Job[][] = []
+    seq.forEach((j, i) => {
+      if (i === 0 || requiredGap(leg(seq[i - 1], j, zones, cfg), cfg) > maxGap) clusters.push([j]); else clusters[clusters.length - 1].push(j)
+    })
+    const attempt = (cap: number): { routes: Job[][]; fail: Job[] } => {
+      const routes: Job[][] = []
+      const fail: Job[] = []
+      for (const cl of clusters) {
+        const parts = Math.ceil(cl.length / cap), size = Math.ceil(cl.length / parts)
+        for (let p = 0; p < parts; p++) {
+          const r: Job[] = []
+          for (const j of cl.slice(p * size, (p + 1) * size)) {
+            const dur = j.end - j.start
+            const prev = r[r.length - 1]
+            let st = prev ? snapUp(prev.end + requiredGap(leg(prev, j, zones, cfg), cfg) * MIN, grid) : snapUp(dayStart, grid)
+            let cand: Job = { ...j, start: st, end: st + dur }
+            let ok = canAdd(r, cand, probe, zones, cfg).ok
+            if (!ok && prev && opts.rules?.breakMinutes) {   // a required break: leave that gap, then carry on
+              st = snapUp(prev.end + opts.rules.breakMinutes * MIN, grid); cand = { ...j, start: st, end: st + dur }; ok = canAdd(r, cand, probe, zones, cfg).ok
+            }
+            if (ok && cand.end <= dayEnd) r.push(cand); else fail.push(j)
+          }
+          if (r.length) routes.push(r)
+        }
+      }
+      return { routes, fail }
+    }
+    let cap = Math.max(1, Math.min(opts.maxDaily ?? 12, 12))
+    let result = attempt(cap)
+    while (result.fail.length && cap > 1) result = attempt(--cap)
+    for (const j of result.fail) leftOver.push({ job: j, reasons: ['does not fit in the open hours'] })
+    const routes = result.routes.sort((a, b) => order.indexOf(a[0].zoneId) - order.indexOf(b[0].zoneId) || a[0].start - b[0].start)
+    routes.forEach((r, i) => r.forEach((j, idx) => {
+      routeOf[j.id] = Math.min(99, i + 1)
+      const orig = list.find((x) => x.id === j.id)!
+      if (j.start !== orig.start) times[j.id] = { start: j.start, end: j.end }
+      if (idx > 0) longest = Math.max(longest, (j.start - r[idx - 1].end) / MIN)
+    }))
+  }
+  return { routeOf, times, leftOver, longestGapMinutes: Math.round(longest) }
+}
