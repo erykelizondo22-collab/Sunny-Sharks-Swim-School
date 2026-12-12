@@ -24,14 +24,13 @@ Deno.serve(async (req) => {
 
     const { data: pkg, error: pkgError } = await supabase
       .from('packages')
-      .select('id, name, lesson_count, stripe_price_id')
+      .select('id, name, lesson_count, price_cents, stripe_price_id')
       .eq('id', packageId)
       .eq('is_active', true)
       .maybeSingle();
     if (pkgError) throw pkgError;
     if (!pkg) return errorResponse('Package not found', 404);
     if (!pkg.lesson_count) return errorResponse('This package is not available for online checkout', 400);
-    if (!pkg.stripe_price_id) return errorResponse('Package not configured for checkout (missing Stripe price)', 500);
 
     // Group split-pay: the buyer must be an unpaid member of the group, and the group's package is what gets charged
     if (groupId) {
@@ -49,14 +48,35 @@ Deno.serve(async (req) => {
       return errorResponse('Group lessons are paid from inside a group', 400);
     }
 
-    const stripeSecret = Deno.env.get('STRIPE_SECRET_KEY');
-    if (!stripeSecret) return errorResponse('Stripe not configured', 500);
-
     const { data: profile } = await supabase
       .from('profiles')
       .select('email')
       .eq('id', auth.userId)
       .maybeSingle();
+    const buyerEmail = profile?.email ?? auth.email;
+
+    // Test payments: ONLY the emails listed in STRIPE_TEST_EMAILS (comma separated) are charged through
+    // Stripe test mode, so you can try checkout with card 4242 4242 4242 4242 while the live site keeps
+    // taking real payments for everyone else. Needs STRIPE_TEST_SECRET_KEY to be set.
+    const testKey = Deno.env.get('STRIPE_TEST_SECRET_KEY');
+    const testEmails = (Deno.env.get('STRIPE_TEST_EMAILS') ?? '')
+      .split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+    const useTest = !!testKey && !!buyerEmail && testEmails.includes(String(buyerEmail).toLowerCase());
+
+    const stripeSecret = useTest ? testKey : Deno.env.get('STRIPE_SECRET_KEY');
+    if (!stripeSecret) return errorResponse('Stripe not configured', 500);
+    if (!useTest && !pkg.stripe_price_id) {
+      return errorResponse('Package not configured for checkout (missing Stripe price)', 500);
+    }
+
+    // Live prices don't exist in test mode, so test checkouts build the price inline from the package.
+    const priceFields: Record<string, string> = useTest
+      ? {
+          'line_items[0][price_data][currency]': 'usd',
+          'line_items[0][price_data][unit_amount]': String(pkg.price_cents),
+          'line_items[0][price_data][product_data][name]': `TEST - ${pkg.name}`,
+        }
+      : { 'line_items[0][price]': pkg.stripe_price_id };
 
     const sessionRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
@@ -66,9 +86,9 @@ Deno.serve(async (req) => {
       },
       body: new URLSearchParams({
         'mode': 'payment',
-        'customer_email': profile?.email ?? auth.email,
+        'customer_email': buyerEmail,
         'client_reference_id': auth.userId,
-        'line_items[0][price]': pkg.stripe_price_id,
+        ...priceFields,
         'line_items[0][quantity]': '1',
         'success_url': successUrl,
         'cancel_url': cancelUrl,

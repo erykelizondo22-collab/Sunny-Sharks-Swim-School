@@ -39,13 +39,20 @@ async function verifyStripeSignature(payload: string, header: string, secret: st
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
 
-  const secret = Deno.env.get('STRIPE_WEBHOOK_SECRET');
+  // Live signing secret, plus an optional test-mode one (STRIPE_TEST_WEBHOOK_SECRET) so test purchases
+  // made by the emails in STRIPE_TEST_EMAILS are recorded while the live site stays live.
+  const secrets = [Deno.env.get('STRIPE_WEBHOOK_SECRET'), Deno.env.get('STRIPE_TEST_WEBHOOK_SECRET')]
+    .filter((x): x is string => !!x);
   const signature = req.headers.get('stripe-signature');
   const payload = await req.text();
 
-  if (!secret || !signature || !(await verifyStripeSignature(payload, signature, secret))) {
-    return new Response('Invalid signature', { status: 400 });
+  let valid = false;
+  if (signature) {
+    for (const secret of secrets) {
+      if (await verifyStripeSignature(payload, signature, secret)) { valid = true; break; }
+    }
   }
+  if (!valid) return new Response('Invalid signature', { status: 400 });
 
   try {
     const event = JSON.parse(payload);
