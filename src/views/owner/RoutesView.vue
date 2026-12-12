@@ -80,6 +80,7 @@
         <div class="flex flex-wrap items-end gap-4 mb-4">
           <div><label class="label" for="dr-style">How to build routes</label>
             <select id="dr-style" v-model="draftStyle" class="input min-w-[18rem]"><option value="stack">Full schedules: A-B-C-D-E-F from opening time (lesson times change)</option><option value="keep">Keep the times parents picked (only small moves)</option></select></div>
+          <label class="flex items-center gap-2 pb-3"><input v-model="sameArea" type="checkbox" class="w-4 h-4" /> Keep each route in one area (no driving between areas)</label>
           <div><label class="label" for="dr-gap">Longest wait between lessons</label>
             <select id="dr-gap" v-model.number="draftGap" class="input"><option :value="15">15 minutes</option><option :value="20">20 minutes</option><option :value="30">30 minutes</option><option :value="45">45 minutes</option></select></div>
           <div v-if="draftStyle === 'keep'"><label class="label" for="dr-shift">Move lesson times by up to</label>
@@ -429,6 +430,7 @@ function suggest() {
 const draftMap = ref<Record<string, number>>({})
 const draftTimes = ref<Record<string, { start: number; end: number }>>({})
 const draftStyle = ref<'stack' | 'keep'>('stack')
+const sameArea = ref(true)
 const draftGap = ref(20)
 const hoursRows = ref<HoursRow[]>([])
 function windowOf(date: string) {
@@ -486,8 +488,8 @@ function buildDraft() {
   error.value = ''; notice.value = ''
   const rules = workRules('adult', data.value.breakRule)
   const res = draftStyle.value === 'stack'
-    ? stackDays(draftSource.value, data.value.zones, cfg, { windowOf, rules, maxGapMinutes: draftGap.value })
-    : draftRoutes(draftSource.value, data.value.zones, cfg, { rules, maxGapMinutes: draftGap.value, shiftMinutes: draftShift.value, travelRateCents: avgTravelRate.value })
+    ? stackDays(draftSource.value, data.value.zones, cfg, { windowOf, rules, maxGapMinutes: draftGap.value, sameArea: sameArea.value })
+    : draftRoutes(draftSource.value, data.value.zones, cfg, { rules, maxGapMinutes: draftGap.value, shiftMinutes: draftShift.value, travelRateCents: avgTravelRate.value, sameArea: sameArea.value })
   draftMap.value = res.routeOf; draftTimes.value = res.times; draftLeft.value = res.leftOver; draftDirty.value = true
   for (const k of Object.keys(routeChoice)) delete routeChoice[k]
 }

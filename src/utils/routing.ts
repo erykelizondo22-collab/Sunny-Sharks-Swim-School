@@ -597,7 +597,7 @@ function hungarian(cost: number[][]): number[] {
  */
 export function draftRoutes(
   jobs: Job[], zones: Map<string, ZoneGeo>, cfg: RoutingConfig,
-  opts: { maxGapMinutes?: number; shiftMinutes?: number; maxDaily?: number; rules?: WorkRules; travelRateCents?: number; routeCostCents?: number } = {},
+  opts: { maxGapMinutes?: number; shiftMinutes?: number; maxDaily?: number; rules?: WorkRules; travelRateCents?: number; routeCostCents?: number; sameArea?: boolean } = {},
 ): { routeOf: Record<string, number>; times: Record<string, { start: number; end: number }>; leftOver: { job: Job; reasons: string[] }[]; longestGapMinutes: number } {
   const maxGap = opts.maxGapMinutes ?? 20
   const shift = (opts.shiftMinutes ?? 0) * MIN
@@ -631,6 +631,7 @@ export function draftRoutes(
     }
     const cost: number[][] = Array.from({ length: n }, () => new Array(n).fill(0))
     for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
+      if (opts.sameArea !== false && ok[a].zoneId !== ok[b].zoneId) continue
       const g = edgeGap(ok[a], ok[b])
       if (g == null) continue
       const paid = g > 0 && !(brk > 0 && g >= brk) ? g * rate : 0
@@ -682,7 +683,7 @@ function minutesToMsOnDate(date: string, minutes: number): number {
  */
 export function stackDays(
   jobs: Job[], zones: Map<string, ZoneGeo>, cfg: RoutingConfig,
-  opts: { windowOf: (date: string) => { open: number; close: number } | null; maxDaily?: number; rules?: WorkRules; maxGapMinutes?: number },
+  opts: { windowOf: (date: string) => { open: number; close: number } | null; maxDaily?: number; rules?: WorkRules; maxGapMinutes?: number; sameArea?: boolean },
 ): { routeOf: Record<string, number>; times: Record<string, { start: number; end: number }>; leftOver: { job: Job; reasons: string[] }[]; longestGapMinutes: number } {
   const grid = cfg.startGridMinutes ?? 5
   const probe: Worker = { id: 'draft', name: 'draft', rateCents: 0, mileCents: 0, maxDaily: opts.maxDaily ?? 12, rules: opts.rules }
@@ -713,7 +714,7 @@ export function stackDays(
     const maxGap = opts.maxGapMinutes ?? 20
     const clusters: Job[][] = []
     seq.forEach((j, i) => {
-      if (i === 0 || requiredGap(leg(seq[i - 1], j, zones, cfg), cfg) > maxGap) clusters.push([j]); else clusters[clusters.length - 1].push(j)
+      if (i === 0 || (opts.sameArea !== false && seq[i - 1].zoneId !== j.zoneId) || requiredGap(leg(seq[i - 1], j, zones, cfg), cfg) > maxGap) clusters.push([j]); else clusters[clusters.length - 1].push(j)
     })
     const attempt = (cap: number): { routes: Job[][]; fail: Job[] } => {
       const routes: Job[][] = []
