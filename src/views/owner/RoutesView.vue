@@ -516,18 +516,38 @@ const draftSchedules = computed(() => {
 })
 const thinSchedules = computed(() => draftSchedules.value.filter((x) => x.lessons / x.days < 2).length)
 type DraftSchedule = (typeof draftSchedules.value)[number]
+/** Every instructor gets a day off: at most this many different working days in a Monday-Sunday week (matches the database rule) */
+const MAX_WORK_DAYS = 6
+const weekStartOf = (d: string) => {
+  const [y, m, dd] = d.split('-').map(Number)
+  const t = Date.UTC(y, m - 1, dd)
+  return new Date(t - ((new Date(t).getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10)
+}
+/** The other days that week this instructor already works (booked, planned in this run, or earlier days of the schedule being checked) */
+function otherWorkDays(workerId: string, date: string, extraJobs: Job[], extraDates: string[]): number {
+  const wk = weekStartOf(date)
+  const days = new Set<string>()
+  for (const j of [...(data.value?.jobs ?? []).filter((x) => x.instructorId === workerId), ...extraJobs]) if (j.date !== date && weekStartOf(j.date) === wk) days.add(j.date)
+  for (const d of extraDates) if (d !== date && weekStartOf(d) === wk) days.add(d)
+  return days.size
+}
+const DAY_OFF_TEXT = 'would be their 7th working day that week (everyone needs a day off)'
 /** For one instructor: the days of this schedule they could not take on top of what they already have */
 function scheduleProblemsFor(sc: DraftSchedule, workerId: string): string[] {
   const w = data.value?.workers.find((x) => x.id === workerId)
   if (!w || !data.value) return ['unknown instructor']
   const out: string[] = []
+  const taken: string[] = []
   for (const p of sc.plans) {
+    if (otherWorkDays(w.id, p.date, [], taken) >= MAX_WORK_DAYS) { out.push(`${dayText(p.date)}: ${DAY_OFF_TEXT}`); continue }
     const list: Job[] = data.value.jobs.filter((j) => j.instructorId === w.id && j.date === p.date)
+    let ok = true
     for (const j of [...p.jobs].sort((a, b) => a.start - b.start)) {
       const c = canAdd(list, j, w, data.value.zones, cfg)
-      if (!c.ok) { out.push(`${dayText(p.date)}: ${c.reason ?? 'does not fit'}`); break }
+      if (!c.ok) { out.push(`${dayText(p.date)}: ${c.reason ?? 'does not fit'}`); ok = false; break }
       list.push(j)
     }
+    if (ok) taken.push(p.date)
   }
   return out
 }
@@ -569,7 +589,9 @@ function autoPick() {
     for (const w of data.value.workers) {
       let fits = 0
       const add: Job[] = []
+      const ownDates: string[] = []
       for (const p of sc.plans) {
+        if (otherWorkDays(w.id, p.date, planned.get(w.id) ?? [], ownDates) >= MAX_WORK_DAYS) continue
         const list: Job[] = [...data.value.jobs.filter((j) => j.instructorId === w.id && j.date === p.date), ...(planned.get(w.id) ?? []).filter((j) => j.date === p.date)]
         const mine: Job[] = []
         let ok = true
@@ -577,7 +599,7 @@ function autoPick() {
           if (!canAdd(list, j, w, data.value.zones, cfg).ok) { ok = false; break }
           list.push(j); mine.push(j)
         }
-        if (ok) { fits++; add.push(...mine) }
+        if (ok) { fits++; add.push(...mine); ownDates.push(p.date) }
       }
       if (fits && (!best || fits > best.fits || (fits === best.fits && w.rateCents < best.rate))) best = { id: w.id, fits, rate: w.rateCents, add }
     }
