@@ -119,26 +119,39 @@
               <span v-if="draftDirty" class="text-xs text-yellow-700">Save schedules first</span>
             </div>
             <p v-if="routeChoice[`sch-${sc.no}`] && scheduleProblems(sc, routeChoice[`sch-${sc.no}`]).length" class="text-xs text-yellow-800 mb-2">Days that won’t fit this instructor (they stay unassigned): {{ scheduleProblems(sc, routeChoice[`sch-${sc.no}`]).join('; ') }}</p>
-            <details class="text-sm">
-              <summary class="cursor-pointer text-primary">Show the {{ sc.days }} day{{ sc.days === 1 ? '' : 's' }}</summary>
-              <div class="space-y-4 mt-3">
-                <div v-for="p in sc.plans" :key="p.workerId + p.date">
-                  <DayRoute :plan="p" :show-money="true" :show-date="true" :zone-name="(id: string) => zoneLabel(data!, id)" />
-                  <details class="mt-2 text-sm">
-                    <summary class="cursor-pointer text-primary">Move lessons between schedules</summary>
-                    <ul class="mt-2 space-y-1">
-                      <li v-for="j in p.jobs" :key="j.id" class="flex flex-wrap items-center gap-2">
-                        <span class="flex-1 min-w-[14rem]">{{ fmtTime(iso(j.start)) }} · {{ j.swimmer }} <span class="text-gray-500">({{ zoneLabel(data!, j.zoneId) }})</span><span v-if="draftTimes[j.id]" class="badge-warning ml-2">moved from {{ fmtTime(iso(origStart(j.id))) }}</span></span>
-                        <select :aria-label="`Schedule for ${j.swimmer}`" class="input !py-1 w-40" :value="draftMap[j.id]" @change="moveToRoute(j.id, Number(($event.target as HTMLSelectElement).value))">
-                          <option v-for="n in routeNumbers" :key="n" :value="n">Schedule {{ n }}</option>
-                          <option :value="routeNumbers.length + 1">New schedule</option>
-                        </select>
-                      </li>
-                    </ul>
-                  </details>
+            <div class="overflow-x-auto">
+              <div class="min-w-[44rem]">
+                <div class="grid grid-cols-7 gap-1 text-xs font-medium text-gray-500 mb-1"><div v-for="d in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']" :key="d" class="px-1">{{ d }}</div></div>
+                <div v-for="(wk, wi) in calendarWeeks(sc)" :key="wi" class="grid grid-cols-7 gap-1 mb-1">
+                  <button v-for="c in wk" :key="c.date" type="button" :disabled="!c.plan"
+                    class="text-left rounded border p-1.5 min-h-[4.5rem] text-xs leading-tight"
+                    :class="[c.plan ? 'bg-white hover:border-primary cursor-pointer' : 'bg-gray-50 text-gray-400 cursor-default', pickedDay[sc.no] === c.date ? 'border-primary ring-2 ring-primary/30' : 'border-gray-200', !c.inRange ? 'opacity-40' : '']"
+                    :aria-label="c.plan ? `${dayText(c.date)}: ${c.plan.jobs.length} lessons` : `${dayText(c.date)}: no lessons`" @click="pickedDay[sc.no] = pickedDay[sc.no] === c.date ? '' : c.date">
+                    <div class="font-medium" :class="c.plan ? 'text-gray-800' : ''">{{ c.label }}</div>
+                    <template v-if="c.plan">
+                      <div class="text-primary font-medium">{{ c.plan.jobs.length }} lesson{{ c.plan.jobs.length === 1 ? '' : 's' }}</div>
+                      <div class="text-gray-600">{{ c.span }}</div>
+                    </template>
+                  </button>
                 </div>
               </div>
-            </details>
+            </div>
+            <p v-if="!pickedDay[sc.no]" class="text-xs text-gray-500 mt-1">Click a day to see its lessons in order and move them.</p>
+            <div v-for="p in sc.plans.filter((x) => x.date === pickedDay[sc.no])" :key="p.workerId + p.date" class="mt-3">
+              <DayRoute :plan="p" :show-money="true" :show-date="true" :zone-name="(id: string) => zoneLabel(data!, id)" />
+              <details class="mt-2 text-sm">
+                <summary class="cursor-pointer text-primary">Move lessons between schedules</summary>
+                <ul class="mt-2 space-y-1">
+                  <li v-for="j in p.jobs" :key="j.id" class="flex flex-wrap items-center gap-2">
+                    <span class="flex-1 min-w-[14rem]">{{ fmtTime(iso(j.start)) }} · {{ j.swimmer }} <span class="text-gray-500">({{ zoneLabel(data!, j.zoneId) }})</span><span v-if="draftTimes[j.id]" class="badge-warning ml-2">moved from {{ fmtTime(iso(origStart(j.id))) }}</span></span>
+                    <select :aria-label="`Schedule for ${j.swimmer}`" class="input !py-1 w-40" :value="draftMap[j.id]" @change="moveToRoute(j.id, Number(($event.target as HTMLSelectElement).value))">
+                      <option v-for="n in routeNumbers" :key="n" :value="n">Schedule {{ n }}</option>
+                      <option :value="routeNumbers.length + 1">New schedule</option>
+                    </select>
+                  </li>
+                </ul>
+              </details>
+            </div>
           </div>
         </div>
       </section>
@@ -531,6 +544,29 @@ async function assignSchedule(sc: DraftSchedule) {
     delete routeChoice[key]
     await load(false)
   } catch (e: any) { error.value = e?.message ?? 'Could not assign this schedule' } finally { busy.value = '' }
+}
+const pickedDay = reactive<Record<number, string>>({})
+/** Month grid (Mon-Sun weeks) covering the planned dates, with this schedule's day on each date it works */
+function calendarWeeks(sc: DraftSchedule) {
+  const toUtc = (d: string) => { const [y, m, dd] = d.split('-').map(Number); return Date.UTC(y, m - 1, dd) }
+  const DAY = 86400000
+  const first = toUtc(sc.plans[0].date), last = toUtc(sc.plans[sc.plans.length - 1].date)
+  const lo = Math.min(first, toUtc(from.value)), hi = Math.max(last, toUtc(to.value))
+  const monday = (t: number) => t - ((new Date(t).getUTCDay() + 6) % 7) * DAY
+  const byDate = new Map(sc.plans.map((p) => [p.date, p]))
+  const weeks: { date: string; label: string; inRange: boolean; plan?: DayPlan; span: string }[][] = []
+  for (let w = monday(lo); w <= hi; w += 7 * DAY) {
+    const row = []
+    for (let i = 0; i < 7; i++) {
+      const t = w + i * DAY, dt = new Date(t), date = dt.toISOString().slice(0, 10)
+      const plan = byDate.get(date)
+      const label = dt.getUTCDate() === 1 || (w === monday(lo) && i === 0) ? dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : String(dt.getUTCDate())
+      const span = plan ? `${fmtTime(iso(plan.jobs[0].start)).replace(' ', '')}-${fmtTime(iso(plan.jobs[plan.jobs.length - 1].end)).replace(' ', '')}` : ''
+      row.push({ date, label, inRange: t >= toUtc(from.value) && t <= toUtc(to.value), plan, span })
+    }
+    weeks.push(row)
+  }
+  return weeks
 }
 const longestWait = computed(() => Math.round(Math.max(0, ...draftPlans.value.flatMap((p) => p.legs.map((l) => l.gapMinutes)))))
 const draftRouteCount = computed(() => {
