@@ -5,7 +5,7 @@
         <h1 class="text-3xl font-bold">My bookings</h1>
         <p class="text-gray-600">Upcoming lessons and your history.</p>
       </div>
-      <router-link to="/client/book" class="btn-primary">Book a lesson</router-link>
+      <router-link to="/client/book" class="btn-primary">Book lessons</router-link>
     </div>
 
     <p v-if="error" class="text-red-600 mb-4" role="alert">{{ error }}</p>
@@ -16,8 +16,10 @@
       <section class="mb-10">
         <h2 class="text-xl font-semibold mb-3">Upcoming</h2>
         <p v-if="!upcoming.length" class="text-gray-600">Nothing scheduled. <router-link to="/client/book" class="text-primary hover:underline">Book a lesson</router-link></p>
+        <div v-for="m in upcomingByMonth" :key="m.key" class="mb-6">
+        <h3 class="text-sm font-semibold uppercase tracking-wide text-gray-500 mb-2">{{ m.title }} · {{ m.items.length }} lesson{{ m.items.length === 1 ? '' : 's' }}</h3>
         <ul class="space-y-3">
-          <li v-for="b in upcoming" :key="b.id" class="card p-5">
+          <li v-for="b in m.items" :key="b.id" class="card p-5">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p v-if="b.time_pending" class="font-semibold">{{ fmtDate(b.window_start) }} · {{ fmtTime(b.window_start) }} – {{ fmtTime(b.window_end) }}</p>
@@ -47,6 +49,7 @@
             </form>
           </li>
         </ul>
+        </div>
       </section>
 
       <section>
@@ -89,7 +92,24 @@ const notice = ref('')
 const minDate = addDays(todayET(), 1)
 const resched = reactive({ id: '', date: minDate, time: '09:00' })
 
-const upcoming = computed(() => bookings.value.filter((b) => ['pending', 'confirmed'].includes(b.status) && new Date(b.scheduled_end) > new Date()))
+// Soonest lesson first, grouped under a month heading
+const upcoming = computed(() => bookings.value
+  .filter((b) => ['pending', 'confirmed'].includes(b.status) && new Date(b.scheduled_end) > new Date())
+  .sort((a, b) => new Date(a.scheduled_start).getTime() - new Date(b.scheduled_start).getTime()))
+const upcomingByMonth = computed(() => {
+  const groups: { key: string; title: string; items: any[] }[] = []
+  for (const b of upcoming.value) {
+    const day = dateET(b.scheduled_start)
+    const key = day.slice(0, 7)
+    let g = groups[groups.length - 1]
+    if (!g || g.key !== key) {
+      g = { key, title: new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }), items: [] }
+      groups.push(g)
+    }
+    g.items.push(b)
+  }
+  return groups
+})
 const past = computed(() => bookings.value.filter((b) => !upcoming.value.includes(b)).sort((a, b) => b.scheduled_start.localeCompare(a.scheduled_start)))
 const canChange = (b: any) => new Date(b.scheduled_start).getTime() - Date.now() > Math.max(24, cutoff.value) * 3600000
 
