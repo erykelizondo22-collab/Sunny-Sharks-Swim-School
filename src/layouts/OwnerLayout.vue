@@ -6,8 +6,7 @@
         <div class="flex items-center justify-between h-16">
           <div class="flex items-center gap-3">
             <router-link to="/owner/dashboard" class="flex items-center gap-2">
-              <svg class="w-8 h-8 text-primary" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>
-              <span class="font-heading font-bold text-xl text-text">{{ siteConfigStore.branding?.brand_name || 'Sunny Sharks' }}</span>
+              <BrandMark />
             </router-link>
             <span class="hidden sm:inline-flex items-center px-2 py-1 text-xs font-medium bg-primary/10 text-primary rounded-full">Owner Portal</span>
           </div>
@@ -61,6 +60,7 @@
 
 <script setup lang="ts">
 import SiteBanner from '@/components/SiteBanner.vue'
+import BrandMark from '@/components/BrandMark.vue'
 import SideNav from '@/components/SideNav.vue'
 import MobileTabBar from '@/components/MobileTabBar.vue'
 import { OWNER_NAV } from '@/utils/nav'
