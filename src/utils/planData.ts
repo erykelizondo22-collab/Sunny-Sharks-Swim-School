@@ -7,6 +7,8 @@ import { DEFAULT_ROUTING, evaluateDay, type DayStats, type HoursBlock, type Job,
 export interface PlanJob extends Job {
   status: string
   instructorId: string | null
+  /** Draft route number (Route 1, 2 ...) saved before an instructor is chosen */
+  routeNo: number | null
   swimmer: string
   client: string
   addressText: string
@@ -37,7 +39,7 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
   const [b, i, z, p, av, am, ad, st] = await Promise.all([
 
     supabase.from('bookings')
-      .select('id, status, zone_id, instructor_id, address_id, package_id, credit_id, credit:client_credits(instructor_id), scheduled_start, scheduled_end, window_start, window_end, time_pending, swimmer:swimmers(nickname), client:profiles!bookings_client_id_fkey(full_name), address:client_addresses(address_line1, city, zip_code, lat, lng)')
+      .select('id, status, zone_id, instructor_id, address_id, package_id, credit_id, credit:client_credits(instructor_id), scheduled_start, scheduled_end, window_start, window_end, time_pending, route_no, swimmer:swimmers(nickname), client:profiles!bookings_client_id_fkey(full_name), address:client_addresses(address_line1, city, zip_code, lat, lng)')
       .in('status', statuses)
       .gte('scheduled_start', etToIso(from, '00:00'))
       .lt('scheduled_start', etToIso(addDays(to, 1), '00:00'))
@@ -88,7 +90,7 @@ export async function loadPlanData(from: string, to: string, statuses: string[] 
       windowStart: x.time_pending && x.window_start ? new Date(x.window_start).getTime() : undefined,
       windowEnd: x.time_pending && x.window_end ? new Date(x.window_end).getTime() : undefined,
       creditId: x.credit_id ?? null, stickyWorkerId: x.credit?.instructor_id ?? null,
-      status: x.status, instructorId: x.instructor_id, swimmer: x.swimmer?.nickname ?? 'Swimmer', client: x.client?.full_name ?? 'Client',
+      status: x.status, instructorId: x.instructor_id, routeNo: x.route_no ?? null, swimmer: x.swimmer?.nickname ?? 'Swimmer', client: x.client?.full_name ?? 'Client',
       addressText: `${a.address_line1 ?? ''}, ${a.city ?? ''}`.replace(/^, /, ''),
       mapsAddress: [a.address_line1, a.city, 'FL', a.zip_code].filter(Boolean).join(', '),
     }

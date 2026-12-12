@@ -558,3 +558,27 @@ export function minInstructorsForDay(jobs: Job[], zones: Map<string, ZoneGeo>, c
   }
   return lanes
 }
+
+/**
+ * Draft routes: split lessons that have no instructor yet into numbered routes ("Route 1", "Route 2" ...) per day,
+ * keeping each route in the same area and free of impossible drives, before anyone is assigned. Uses stand-in instructors
+ * with no weekly hours, so only drive time, the buffer, the daily maximum and the legal limits (`rules`) shape a route.
+ * Returns jobId -> route number (1-based), the stand-in workers, and any lesson that fit nowhere.
+ */
+export function draftRoutes(jobs: Job[], zones: Map<string, ZoneGeo>, cfg: RoutingConfig, opts: { rateCents?: number; travelRateCents?: number; maxDaily?: number; rules?: WorkRules; areaPenaltyCents?: number } = {}): { routeOf: Record<string, number>; workers: Worker[]; leftOver: { job: Job; reasons: string[] }[] } {
+  const maxDaily = opts.maxDaily ?? 12
+  const byDate = new Map<string, Job[]>()
+  for (const j of jobs) (byDate.get(j.date) ?? byDate.set(j.date, []).get(j.date)!).push(j)
+  let n = 0
+  for (const list of byDate.values()) n = Math.max(n, minInstructorsForDay(list, zones, cfg, maxDaily, opts.rules).length)
+  let last: OptimizeResult = { assignments: {}, unassigned: [], switched: [], times: {} }
+  let workers: Worker[] = []
+  for (let extra = 0; extra <= 4 && n > 0; extra++) {
+    workers = Array.from({ length: Math.min(99, n + extra) }, (_, i) => ({ id: `route-${i + 1}`, name: `Route ${i + 1}`, rateCents: opts.rateCents ?? 2000, travelRateCents: opts.travelRateCents, mileCents: 0, maxDaily, rules: opts.rules }))
+    last = optimizeAssignments({ jobs, fixed: {}, workers, zones, cfg, priority: 0.5, continuity: 'off', areaPenaltyCents: opts.areaPenaltyCents ?? 4000 })
+    if (!last.unassigned.length) break
+  }
+  const routeOf: Record<string, number> = {}
+  for (const [id, wid] of Object.entries(last.assignments)) routeOf[id] = Number(wid.slice(6))
+  return { routeOf, workers, leftOver: last.unassigned }
+}
