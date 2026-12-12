@@ -560,25 +560,57 @@ export function minInstructorsForDay(jobs: Job[], zones: Map<string, ZoneGeo>, c
 }
 
 /**
- * Draft routes: split lessons that have no instructor yet into numbered routes ("Route 1", "Route 2" ...) per day,
- * keeping each route in the same area and free of impossible drives, before anyone is assigned. Uses stand-in instructors
- * with no weekly hours, so only drive time, the buffer, the daily maximum and the legal limits (`rules`) shape a route.
- * Returns jobId -> route number (1-based), the stand-in workers, and any lesson that fit nowhere.
+ * Draft routes: stack lessons that have no instructor yet into numbered routes ("Route 1", "Route 2" ...) for each day,
+ * so each route flows from one lesson to the next with little waiting. A lesson joins a route only if the gap after the
+ * route's last lesson is no longer than `maxGapMinutes` (the drive plus buffer is always respected). With `shiftMinutes` > 0 a lesson
+ * may start up to that many minutes later or earlier than the time requested, so routes can stack tightly; the new times are returned in
+ * `times` and are never applied until the owner saves. Same-area chains are preferred. A lesson that fits no route starts a new one.
+ * Stand-in workers have no weekly hours, so only drive time, the buffer, the daily maximum and the legal limits (`rules`) apply.
  */
-export function draftRoutes(jobs: Job[], zones: Map<string, ZoneGeo>, cfg: RoutingConfig, opts: { rateCents?: number; travelRateCents?: number; maxDaily?: number; rules?: WorkRules; areaPenaltyCents?: number } = {}): { routeOf: Record<string, number>; workers: Worker[]; leftOver: { job: Job; reasons: string[] }[] } {
-  const maxDaily = opts.maxDaily ?? 12
+export function draftRoutes(
+  jobs: Job[], zones: Map<string, ZoneGeo>, cfg: RoutingConfig,
+  opts: { maxGapMinutes?: number; shiftMinutes?: number; maxDaily?: number; rules?: WorkRules } = {},
+): { routeOf: Record<string, number>; times: Record<string, { start: number; end: number }>; leftOver: { job: Job; reasons: string[] }[]; longestGapMinutes: number } {
+  const maxGap = (opts.maxGapMinutes ?? 20) * MIN
+  const shift = (opts.shiftMinutes ?? 0) * MIN
+  const grid = cfg.startGridMinutes ?? 5
+  const probe: Worker = { id: 'draft', name: 'draft', rateCents: 0, mileCents: 0, maxDaily: opts.maxDaily ?? 12, rules: opts.rules }
+  const routeOf: Record<string, number> = {}
+  const times: Record<string, { start: number; end: number }> = {}
+  const leftOver: { job: Job; reasons: string[] }[] = []
+  let longest = 0
   const byDate = new Map<string, Job[]>()
   for (const j of jobs) (byDate.get(j.date) ?? byDate.set(j.date, []).get(j.date)!).push(j)
-  let n = 0
-  for (const list of byDate.values()) n = Math.max(n, minInstructorsForDay(list, zones, cfg, maxDaily, opts.rules).length)
-  let last: OptimizeResult = { assignments: {}, unassigned: [], switched: [], times: {} }
-  let workers: Worker[] = []
-  for (let extra = 0; extra <= 4 && n > 0; extra++) {
-    workers = Array.from({ length: Math.min(99, n + extra) }, (_, i) => ({ id: `route-${i + 1}`, name: `Route ${i + 1}`, rateCents: opts.rateCents ?? 2000, travelRateCents: opts.travelRateCents, mileCents: 0, maxDaily, rules: opts.rules }))
-    last = optimizeAssignments({ jobs, fixed: {}, workers, zones, cfg, priority: 0.5, continuity: 'off', areaPenaltyCents: opts.areaPenaltyCents ?? 4000 })
-    if (!last.unassigned.length) break
+  for (const list of byDate.values()) {
+    const routes: Job[][] = []
+    const sorted = [...list].sort((a, b) => a.start - b.start || a.zoneId.localeCompare(b.zoneId) || a.id.localeCompare(b.id))
+    for (const j of sorted) {
+      const dur = j.end - j.start
+      let best: { r: Job[]; job: Job; score: number } | null = null
+      for (const r of routes) {
+        const last = r[r.length - 1]
+        const need = requiredGap(leg(last, j, zones, cfg), cfg) * MIN
+        const s = snapUp(Math.max(last.end + need, j.start - shift), grid)
+        if (s > j.start + shift || s - last.end > maxGap) continue
+        const cand: Job = { ...j, start: s, end: s + dur }
+        if (!canAdd(r, cand, probe, zones, cfg).ok) continue
+        const score = (s - last.end) / MIN + (Math.abs(s - j.start) / MIN) * 0.5 + (last.zoneId === j.zoneId ? 0 : 15)
+        if (!best || score < best.score) best = { r, job: cand, score }
+      }
+      if (best) { best.r.push(best.job); continue }
+      const first = canAdd([], j, probe, zones, cfg)
+      if (!first.ok) { leftOver.push({ job: j, reasons: [first.reason ?? 'does not fit'] }); continue }
+      routes.push([j])
+    }
+    routes.sort((a, b) => a[0].start - b[0].start || a[0].zoneId.localeCompare(b[0].zoneId))
+    routes.forEach((r, i) => {
+      r.forEach((j, k) => {
+        routeOf[j.id] = Math.min(99, i + 1)
+        const orig = list.find((x) => x.id === j.id)!
+        if (j.start !== orig.start) times[j.id] = { start: j.start, end: j.end }
+        if (k > 0) longest = Math.max(longest, (j.start - r[k - 1].end) / MIN)
+      })
+    })
   }
-  const routeOf: Record<string, number> = {}
-  for (const [id, wid] of Object.entries(last.assignments)) routeOf[id] = Number(wid.slice(6))
-  return { routeOf, workers, leftOver: last.unassigned }
+  return { routeOf, times, leftOver, longestGapMinutes: Math.round(longest) }
 }

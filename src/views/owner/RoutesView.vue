@@ -77,12 +77,19 @@
       <!-- DRAFT ROUTES -->
       <section v-show="tab === 'draft'">
         <p class="text-gray-600 max-w-3xl mb-4">Build the routes first, then pick an instructor for each one. Lessons that have no instructor yet are grouped into Route 1, Route 2 and so on for each day, keeping each route in one area with no impossible drives. Parents keep seeing “This lesson has not been assigned an instructor yet” until you attach an instructor to a route.</p>
+        <div class="flex flex-wrap items-end gap-4 mb-4">
+          <div><label class="label" for="dr-gap">Longest wait between lessons</label>
+            <select id="dr-gap" v-model.number="draftGap" class="input"><option :value="15">15 minutes</option><option :value="20">20 minutes</option><option :value="30">30 minutes</option><option :value="45">45 minutes</option></select></div>
+          <div><label class="label" for="dr-shift">Move lesson times by up to</label>
+            <select id="dr-shift" v-model.number="draftShift" class="input"><option :value="0">Don’t move times</option><option :value="15">15 minutes</option><option :value="30">30 minutes</option><option :value="45">45 minutes</option><option :value="60">60 minutes</option></select></div>
+        </div>
+        <p class="text-xs text-gray-500 mb-3 max-w-3xl">A lesson only joins a route if the wait after the route’s last lesson is within the limit (drive time and buffer are always included). If the wait would be longer it starts another route. Allowing times to move lets routes stack tighter; moved lessons are marked, and nothing changes for parents until you press Save.</p>
         <div class="flex flex-wrap items-center gap-3 mb-4">
           <button type="button" class="btn-accent px-5 py-3" :disabled="!draftSource.length" @click="buildDraft">Build routes from {{ draftSource.length }} lesson{{ draftSource.length === 1 ? '' : 's' }}</button>
-          <button type="button" class="btn-primary px-5 py-3" :disabled="!draftDirty || savingDraft" @click="saveDraft">{{ savingDraft ? 'Saving…' : 'Save routes' }}</button>
+          <button type="button" class="btn-primary px-5 py-3" :disabled="!draftDirty || savingDraft" @click="saveDraft">{{ savingDraft ? 'Saving…' : movedCount ? `Save routes (moves ${movedCount} lesson time${movedCount === 1 ? '' : 's'})` : 'Save routes' }}</button>
           <span v-if="draftDirty" class="badge-warning">Not saved yet</span>
           <span v-else-if="draftPlans.length" class="badge-success">Saved</span>
-          <span v-if="draftPlans.length" class="text-sm text-gray-600">{{ draftRouteCount }} route{{ draftRouteCount === 1 ? '' : 's' }} needed at the busiest time · {{ draftPlans.length }} route-day{{ draftPlans.length === 1 ? '' : 's' }}</span>
+          <span v-if="draftPlans.length" class="text-sm text-gray-600">{{ draftRouteCount }} route{{ draftRouteCount === 1 ? '' : 's' }} needed on the busiest day · {{ draftPlans.length }} route-day{{ draftPlans.length === 1 ? '' : 's' }} · longest wait {{ longestWait }} min</span>
         </div>
         <p v-if="!draftSource.length && !draftPlans.length" class="text-gray-600">No lessons without an instructor between {{ from }} and {{ to }}. Change the dates at the top to the month you want to plan.</p>
         <div v-if="draftLeft.length" class="card p-4 mb-4 border-yellow-300">
@@ -96,7 +103,7 @@
               <summary class="cursor-pointer text-primary">Move lessons between routes</summary>
               <ul class="mt-2 space-y-1">
                 <li v-for="j in p.jobs" :key="j.id" class="flex flex-wrap items-center gap-2">
-                  <span class="flex-1 min-w-[14rem]">{{ fmtTime(iso(j.start)) }} · {{ j.swimmer }} <span class="text-gray-500">({{ zoneLabel(data!, j.zoneId) }})</span></span>
+                  <span class="flex-1 min-w-[14rem]">{{ fmtTime(iso(j.start)) }} · {{ j.swimmer }} <span class="text-gray-500">({{ zoneLabel(data!, j.zoneId) }})</span><span v-if="draftTimes[j.id]" class="badge-warning ml-2">moved from {{ fmtTime(iso(origStart(j.id))) }}</span></span>
                   <select :aria-label="`Route for ${j.swimmer}`" class="input !py-1 w-36" :value="draftMap[j.id]" @change="moveToRoute(j.id, Number(($event.target as HTMLSelectElement).value))">
                     <option v-for="n in routeNumbers" :key="n" :value="n">Route {{ n }}</option>
                     <option :value="routeNumbers.length + 1">New route</option>
@@ -415,6 +422,11 @@ function suggest() {
 }
 // ---- Draft routes (before any instructor is chosen) ----
 const draftMap = ref<Record<string, number>>({})
+const draftTimes = ref<Record<string, { start: number; end: number }>>({})
+const draftGap = ref(20)
+const draftShift = ref(30)
+const origStart = (id: string) => data.value!.jobs.find((x) => x.id === id)!.start
+const movedCount = computed(() => Object.keys(draftTimes.value).length)
 const draftDirty = ref(false)
 const draftLeft = ref<{ job: Job; reasons: string[] }[]>([])
 const savingDraft = ref(false)
@@ -428,9 +440,10 @@ const draftWorkers = computed<Worker[]>(() => {
 })
 const draftPlans = computed<DayPlan[]>(() => {
   if (!data.value) return []
-  const jobs = draftSource.value.filter((j) => draftMap.value[j.id])
+  const jobs = draftSource.value.filter((j) => draftMap.value[j.id]).map((j) => (draftTimes.value[j.id] ? { ...j, ...draftTimes.value[j.id] } : j))
   return buildDayPlans(jobs, draftWorkers.value, data.value.zones, (j) => `route-${draftMap.value[j.id]}`, cfg)
 })
+const longestWait = computed(() => Math.round(Math.max(0, ...draftPlans.value.flatMap((p) => p.legs.map((l) => l.gapMinutes)))))
 const draftRouteCount = computed(() => {
   const per = new Map<string, number>()
   for (const p of draftPlans.value) per.set(p.date, (per.get(p.date) ?? 0) + 1)
@@ -440,24 +453,25 @@ const routeNumbers = computed(() => Array.from({ length: Math.max(1, ...Object.v
 function moveToRoute(jobId: string, n: number) {
   if (!n || draftMap.value[jobId] === n) return
   draftMap.value = { ...draftMap.value, [jobId]: n }; draftDirty.value = true
+  const t = { ...draftTimes.value }; delete t[jobId]; draftTimes.value = t
   for (const k of Object.keys(routeChoice)) delete routeChoice[k]
 }
 function loadSavedDraft() {
   const m: Record<string, number> = {}
   for (const j of data.value?.jobs ?? []) if (!j.instructorId && j.routeNo) m[j.id] = j.routeNo
-  draftMap.value = m; draftDirty.value = false; draftLeft.value = []
+  draftMap.value = m; draftTimes.value = {}; draftDirty.value = false; draftLeft.value = []
 }
 function buildDraft() {
   if (!data.value) return
   error.value = ''; notice.value = ''
-  const res = draftRoutes(draftSource.value, data.value.zones, cfg, { rules: workRules('adult', data.value.breakRule), areaPenaltyCents: areaPenalty.value })
-  draftMap.value = res.routeOf; draftLeft.value = res.leftOver; draftDirty.value = true
+  const res = draftRoutes(draftSource.value, data.value.zones, cfg, { rules: workRules('adult', data.value.breakRule), maxGapMinutes: draftGap.value, shiftMinutes: draftShift.value })
+  draftMap.value = res.routeOf; draftTimes.value = res.times; draftLeft.value = res.leftOver; draftDirty.value = true
   for (const k of Object.keys(routeChoice)) delete routeChoice[k]
 }
 async function saveDraft() {
   error.value = ''; notice.value = ''; savingDraft.value = true
   try {
-    const routes = Object.entries(draftMap.value).map(([id, route_no]) => ({ id, route_no }))
+    const routes = Object.entries(draftMap.value).map(([id, route_no]) => ({ id, route_no, ...(draftTimes.value[id] ? { start: iso(draftTimes.value[id].start) } : {}) }))
     const { error: err } = await supabase.rpc('save_draft_routes', { p_from: from.value, p_to: to.value, p_routes: routes })
     if (err) throw err
     draftDirty.value = false
