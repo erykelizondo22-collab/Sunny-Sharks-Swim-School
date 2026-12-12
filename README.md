@@ -142,5 +142,5 @@ Each pay level has its own "Driving & waiting" hourly rate (default = minimum wa
 
 - The site installs as an app on phones and computers (`public/manifest.webmanifest`, `public/sw.js`, icons in `public/icons/`). Android/Chrome shows an "Install the app" button; on iPhone use Safari > Share > Add to Home Screen.
 - Phones (under 768px wide, and the installed app) get bottom tabs (`src/components/MobileTabBar.vue`); computers get a left side menu (`src/components/SideNav.vue`). Menu items for all three portals live in `src/utils/nav.ts`.
-- The sign-in page has "Stay signed in on this device" (off = signed out when the browser or app closes) and "Remember my email". Passwords are never stored by the site; the phone/browser password manager offers to save them.
+- The sign-in page has "Stay signed in on this device" (off = signed out when the browser or app closes) and "Save password on this device" (handed to the phone or browser password manager; the site never stores passwords).
 - App Store / Google Play versions would wrap this same site with Capacitor (needs an Apple Developer account, $99/yr, and a Google Play account, $25 once). Not set up yet.

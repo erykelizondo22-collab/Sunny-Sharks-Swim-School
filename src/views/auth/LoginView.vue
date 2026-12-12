@@ -15,7 +15,7 @@
       </div>
       <div class="space-y-2">
         <label class="flex items-center gap-2 text-sm"><input v-model="stay" type="checkbox" class="w-4 h-4" /> Stay signed in on this device</label>
-        <label class="flex items-center gap-2 text-sm"><input v-model="rememberEmail" type="checkbox" class="w-4 h-4" /> Remember my email</label>
+        <label class="flex items-center gap-2 text-sm"><input v-model="savePassword" type="checkbox" class="w-4 h-4" /> Save password on this device</label>
       </div>
       <p v-if="error" class="text-sm text-red-600" role="alert">{{ error }}</p>
       <button type="submit" class="btn-primary w-full" :disabled="loading">
@@ -42,15 +42,22 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 
-const EMAIL_KEY = 'ss-saved-email'
-const savedEmail = (() => { try { return localStorage.getItem(EMAIL_KEY) ?? '' } catch { return '' } })()
-const email = ref(savedEmail)
-const rememberEmail = ref(true)
+const email = ref('')
+const savePassword = ref(true)
+try { localStorage.removeItem('ss-saved-email') } catch { /* storage blocked */ }
 const stay = ref(getStaySignedIn())
 const showPassword = ref(false)
 const password = ref('')
 const loading = ref(false)
 const error = ref('')
+
+/** Hands the login to the phone's or browser's own password manager (never stored by this site). */
+async function rememberPassword(id: string, pw: string) {
+  try {
+    const PC = (window as any).PasswordCredential
+    if (PC && navigator.credentials?.store) await navigator.credentials.store(new PC({ id, password: pw, name: id }))
+  } catch { /* the form's autofill prompt still offers to save it */ }
+}
 
 async function submit() {
   error.value = ''
@@ -58,7 +65,7 @@ async function submit() {
   try {
     setStaySignedIn(stay.value)
     await authStore.signIn(email.value.trim(), password.value)
-    try { if (rememberEmail.value) localStorage.setItem(EMAIL_KEY, email.value.trim()); else localStorage.removeItem(EMAIL_KEY) } catch { /* storage blocked */ }
+    if (savePassword.value) await rememberPassword(email.value.trim(), password.value)
     const redirect = safeRedirect(route.query.redirect)
     await router.push(redirect ?? { name: defaultRouteName(authStore.userRole) })
   } catch (e) {
