@@ -84,7 +84,7 @@
           <span v-else-if="draftPlans.length" class="badge-success">Saved</span>
           <span v-if="draftPlans.length" class="text-sm text-gray-600">{{ draftRouteCount }} route{{ draftRouteCount === 1 ? '' : 's' }} needed at the busiest time · {{ draftPlans.length }} route-day{{ draftPlans.length === 1 ? '' : 's' }}</span>
         </div>
-        <p v-if="!draftSource.length && !draftPlans.length" class="text-gray-600">Every lesson in this range already has an instructor.</p>
+        <p v-if="!draftSource.length && !draftPlans.length" class="text-gray-600">No lessons without an instructor between {{ from }} and {{ to }}. Change the dates at the top to the month you want to plan.</p>
         <div v-if="draftLeft.length" class="card p-4 mb-4 border-yellow-300">
           <h3 class="font-medium text-yellow-800 mb-1">Couldn’t fit {{ draftLeft.length }} lesson{{ draftLeft.length === 1 ? '' : 's' }} into a route</h3>
           <ul class="text-sm space-y-1"><li v-for="u in draftLeft" :key="u.job.id">{{ when(u.job) }} · {{ (u.job as PlanJob).swimmer }}: {{ u.reasons.join('; ') }}</li></ul>
@@ -92,6 +92,18 @@
         <div class="space-y-5">
           <div v-for="p in draftPlans" :key="p.workerId + p.date">
             <DayRoute :plan="p" :show-money="true" :show-date="true" :zone-name="(id: string) => zoneLabel(data!, id)" />
+            <details class="mt-2 text-sm">
+              <summary class="cursor-pointer text-primary">Move lessons between routes</summary>
+              <ul class="mt-2 space-y-1">
+                <li v-for="j in p.jobs" :key="j.id" class="flex flex-wrap items-center gap-2">
+                  <span class="flex-1 min-w-[14rem]">{{ fmtTime(iso(j.start)) }} · {{ j.swimmer }} <span class="text-gray-500">({{ zoneLabel(data!, j.zoneId) }})</span></span>
+                  <select :aria-label="`Route for ${j.swimmer}`" class="input !py-1 w-36" :value="draftMap[j.id]" @change="moveToRoute(j.id, Number(($event.target as HTMLSelectElement).value))">
+                    <option v-for="n in routeNumbers" :key="n" :value="n">Route {{ n }}</option>
+                    <option :value="routeNumbers.length + 1">New route</option>
+                  </select>
+                </li>
+              </ul>
+            </details>
             <div class="flex flex-wrap items-center gap-2 mt-2">
               <label class="text-sm text-gray-600" :for="`rc-${p.workerId}-${p.date}`">Instructor for {{ p.workerName }}</label>
               <select :id="`rc-${p.workerId}-${p.date}`" v-model="routeChoice[p.workerId + p.date]" class="input min-w-[14rem]">
@@ -261,7 +273,7 @@ import { workRules } from '@/utils/rules'
 import { loadGoogleLegs } from '@/utils/googleLegs'
 import { buildDayPlans, loadPlanData, summarizePlan, zoneLabel, type DayPlan, type PlanData, type PlanJob } from '@/utils/planData'
 import { DEFAULT_ROUTING, bestPlacement, canAdd, dayCost, draftRoutes, findOpenSlots, optimizeAssignments, whyNoPlacement, type Job, type Worker } from '@/utils/routing'
-import { addDays, etToIso, fmtDateTime, fmtTime, label, money, statusBadge, todayET } from '@/utils/format'
+import { addDays, dateET, etToIso, fmtDateTime, fmtTime, label, money, statusBadge, todayET } from '@/utils/format'
 
 const TABS = [{ id: 'draft', label: 'Draft routes' }, { id: 'assign', label: 'Assign lessons' }, { id: 'days', label: 'Day routes' }, { id: 'slots', label: 'Open slots to fill' }] as const
 const SLOT_LIMIT = 60
@@ -422,6 +434,12 @@ const draftRouteCount = computed(() => {
   for (const p of draftPlans.value) per.set(p.date, (per.get(p.date) ?? 0) + 1)
   return Math.max(0, ...per.values())
 })
+const routeNumbers = computed(() => Array.from({ length: Math.max(1, ...Object.values(draftMap.value)) }, (_, i) => i + 1))
+function moveToRoute(jobId: string, n: number) {
+  if (!n || draftMap.value[jobId] === n) return
+  draftMap.value = { ...draftMap.value, [jobId]: n }; draftDirty.value = true
+  for (const k of Object.keys(routeChoice)) delete routeChoice[k]
+}
 function loadSavedDraft() {
   const m: Record<string, number> = {}
   for (const j of data.value?.jobs ?? []) if (!j.instructorId && j.routeNo) m[j.id] = j.routeNo
@@ -549,6 +567,7 @@ async function applyGoogle() {
     : 'Using estimated drive times (no same-day address pairs to look up).'
 }
 
+let jumped = false
 async function load(showSpinner = true) {
   if (from.value > to.value) { error.value = 'The start date must be before the end date.'; return }
   if (showSpinner) loading.value = true
@@ -559,6 +578,11 @@ async function load(showSpinner = true) {
     cfg.startGridMinutes = data.value.startGridMinutes
     suggested.value = false; proposals.value = []
     loadSavedDraft()
+    if (!jumped && !qFrom && !data.value.jobs.some((j) => !j.instructorId)) {
+      jumped = true
+      const { data: nx } = await supabase.from('bookings').select('scheduled_start').is('instructor_id', null).in('status', ['pending', 'confirmed']).gte('scheduled_start', new Date().toISOString()).order('scheduled_start').limit(1)
+      if (nx?.length) { from.value = dateET(nx[0].scheduled_start); to.value = addDays(from.value, 27); return load(showSpinner) }
+    }
     await applyGoogle()
   } catch (e: any) { error.value = e?.message ?? 'Could not load lessons' } finally { loading.value = false }
 }
