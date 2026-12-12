@@ -559,21 +559,52 @@ export function minInstructorsForDay(jobs: Job[], zones: Map<string, ZoneGeo>, c
   return lanes
 }
 
+/** Minimum-cost assignment (Hungarian algorithm) on a square matrix; returns, for each row, its column. O(n^3). */
+function hungarian(cost: number[][]): number[] {
+  const n = cost.length
+  const u = new Array(n + 1).fill(0), v = new Array(n + 1).fill(0), p = new Array(n + 1).fill(0), way = new Array(n + 1).fill(0)
+  for (let i = 1; i <= n; i++) {
+    p[0] = i
+    let j0 = 0
+    const minv = new Array(n + 1).fill(Infinity), used = new Array(n + 1).fill(false)
+    do {
+      used[j0] = true
+      const i0 = p[j0]
+      let delta = Infinity, j1 = 0
+      for (let j = 1; j <= n; j++) if (!used[j]) {
+        const cur = cost[i0 - 1][j - 1] - u[i0] - v[j]
+        if (cur < minv[j]) { minv[j] = cur; way[j] = j0 }
+        if (minv[j] < delta) { delta = minv[j]; j1 = j }
+      }
+      for (let j = 0; j <= n; j++) if (used[j]) { u[p[j]] += delta; v[j] -= delta } else minv[j] -= delta
+      j0 = j1
+    } while (p[j0] !== 0)
+    do { const j1 = way[j0]; p[j0] = p[j1]; j0 = j1 } while (j0)
+  }
+  const out = new Array(n).fill(0)
+  for (let j = 1; j <= n; j++) if (p[j]) out[p[j] - 1] = j - 1
+  return out
+}
+
 /**
- * Draft routes: stack lessons that have no instructor yet into numbered routes ("Route 1", "Route 2" ...) for each day,
- * so each route flows from one lesson to the next with little waiting. A lesson joins a route only if the gap after the
- * route's last lesson is no longer than `maxGapMinutes` (the drive plus buffer is always respected). With `shiftMinutes` > 0 a lesson
- * may start up to that many minutes later or earlier than the time requested, so routes can stack tightly; the new times are returned in
- * `times` and are never applied until the owner saves. Same-area chains are preferred. A lesson that fits no route starts a new one.
- * Stand-in workers have no weekly hours, so only drive time, the buffer, the daily maximum and the legal limits (`rules`) apply.
+ * Draft routes: stack lessons that have no instructor yet into numbered routes ("Route 1", "Route 2" ...) for each day at the lowest cost.
+ * Waiting between two lessons shorter than `unpaidBreakMinutes` is paid at the driving/waiting rate, so the day's lessons are chained to
+ * minimise paid waiting plus a cost per extra route (`routeCostCents`, the cost of needing one more instructor that day) -- solved exactly
+ * with a minimum-cost matching, not greedily. A lesson only follows another if the wait is at most `maxGapMinutes` (drive time and
+ * buffer always included). With `shiftMinutes` > 0 a lesson may start that much earlier or later than requested to tighten a chain;
+ * the new times come back in `times` and are only applied when the owner saves. Stand-in workers have no weekly hours, so only drive time,
+ * buffer, the daily maximum and the legal limits (`rules`) apply.
  */
 export function draftRoutes(
   jobs: Job[], zones: Map<string, ZoneGeo>, cfg: RoutingConfig,
-  opts: { maxGapMinutes?: number; shiftMinutes?: number; maxDaily?: number; rules?: WorkRules } = {},
+  opts: { maxGapMinutes?: number; shiftMinutes?: number; maxDaily?: number; rules?: WorkRules; travelRateCents?: number; routeCostCents?: number } = {},
 ): { routeOf: Record<string, number>; times: Record<string, { start: number; end: number }>; leftOver: { job: Job; reasons: string[] }[]; longestGapMinutes: number } {
-  const maxGap = (opts.maxGapMinutes ?? 20) * MIN
+  const maxGap = opts.maxGapMinutes ?? 20
   const shift = (opts.shiftMinutes ?? 0) * MIN
   const grid = cfg.startGridMinutes ?? 5
+  const brk = cfg.unpaidBreakMinutes ?? 30
+  const rate = (opts.travelRateCents ?? 1500) / 60          // cents per minute of paid waiting
+  const routeCost = opts.routeCostCents ?? 1500
   const probe: Worker = { id: 'draft', name: 'draft', rateCents: 0, mileCents: 0, maxDaily: opts.maxDaily ?? 12, rules: opts.rules }
   const routeOf: Record<string, number> = {}
   const times: Record<string, { start: number; end: number }> = {}
@@ -581,36 +612,58 @@ export function draftRoutes(
   let longest = 0
   const byDate = new Map<string, Job[]>()
   for (const j of jobs) (byDate.get(j.date) ?? byDate.set(j.date, []).get(j.date)!).push(j)
+
   for (const list of byDate.values()) {
-    const routes: Job[][] = []
-    const sorted = [...list].sort((a, b) => a.start - b.start || a.zoneId.localeCompare(b.zoneId) || a.id.localeCompare(b.id))
-    for (const j of sorted) {
-      const dur = j.end - j.start
-      let best: { r: Job[]; job: Job; score: number } | null = null
-      for (const r of routes) {
-        const last = r[r.length - 1]
-        const need = requiredGap(leg(last, j, zones, cfg), cfg) * MIN
-        const s = snapUp(Math.max(last.end + need, j.start - shift), grid)
-        if (s > j.start + shift || s - last.end > maxGap) continue
-        const cand: Job = { ...j, start: s, end: s + dur }
-        if (!canAdd(r, cand, probe, zones, cfg).ok) continue
-        const score = (s - last.end) / MIN + (Math.abs(s - j.start) / MIN) * 0.5 + (last.zoneId === j.zoneId ? 0 : 15)
-        if (!best || score < best.score) best = { r, job: cand, score }
-      }
-      if (best) { best.r.push(best.job); continue }
+    const ok: Job[] = []
+    for (const j of [...list].sort((a, b) => a.start - b.start || a.zoneId.localeCompare(b.zoneId) || a.id.localeCompare(b.id))) {
       const first = canAdd([], j, probe, zones, cfg)
-      if (!first.ok) { leftOver.push({ job: j, reasons: [first.reason ?? 'does not fit'] }); continue }
-      routes.push([j])
+      if (first.ok) ok.push(j); else leftOver.push({ job: j, reasons: [first.reason ?? 'does not fit'] })
+    }
+    const n = ok.length
+    if (!n) continue
+    // Edge i -> j (i earlier): best case wait after i, honouring drive + buffer, and the money it costs
+    const edgeGap = (a: Job, b: Job): number | null => {
+      const need = requiredGap(leg(a, b, zones, cfg), cfg)
+      const earliest = snapUp(Math.max(a.end + need * MIN, b.start - shift), grid)
+      if (earliest > b.start + shift) return null
+      const gap = (earliest - a.end) / MIN
+      return gap > maxGap + 1e-9 ? null : gap
+    }
+    const cost: number[][] = Array.from({ length: n }, () => new Array(n).fill(0))
+    for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
+      const g = edgeGap(ok[a], ok[b])
+      if (g == null) continue
+      const paid = g > 0 && !(brk > 0 && g >= brk) ? g * rate : 0
+      const zonePenalty = ok[a].zoneId === ok[b].zoneId ? 0 : 1          // tie-break: keep a route in one area
+      const w = routeCost - paid - zonePenalty
+      if (w > 0) cost[a][b] = -w
+    }
+    const pick = hungarian(cost)
+    const succ = new Array<number>(n).fill(-1), hasPred = new Array<boolean>(n).fill(false)
+    for (let a = 0; a < n; a++) if (cost[a][pick[a]] < 0) { succ[a] = pick[a]; hasPred[pick[a]] = true }
+
+    // Walk each chain; set times (tightening within the shift allowance) and split where a rule or the limits would break
+    const routes: Job[][] = []
+    for (let s = 0; s < n; s++) {
+      if (hasPred[s]) continue
+      let cur: Job[] = [ok[s]]
+      for (let k = succ[s]; k !== -1; k = succ[k]) {
+        const prev = cur[cur.length - 1], j = ok[k]
+        const need = requiredGap(leg(prev, j, zones, cfg), cfg) * MIN
+        const st = snapUp(Math.max(prev.end + need, j.start - shift), grid)
+        const cand: Job = { ...j, start: st, end: st + (j.end - j.start) }
+        const fine = st <= j.start + shift && (st - prev.end) / MIN <= maxGap + 1e-9 && canAdd(cur, cand, probe, zones, cfg).ok
+        if (fine) cur.push(cand); else { routes.push(cur); cur = [j] }
+      }
+      routes.push(cur)
     }
     routes.sort((a, b) => a[0].start - b[0].start || a[0].zoneId.localeCompare(b[0].zoneId))
-    routes.forEach((r, i) => {
-      r.forEach((j, k) => {
-        routeOf[j.id] = Math.min(99, i + 1)
-        const orig = list.find((x) => x.id === j.id)!
-        if (j.start !== orig.start) times[j.id] = { start: j.start, end: j.end }
-        if (k > 0) longest = Math.max(longest, (j.start - r[k - 1].end) / MIN)
-      })
-    })
+    routes.forEach((r, i) => r.forEach((j, k) => {
+      routeOf[j.id] = Math.min(99, i + 1)
+      const orig = ok.find((x) => x.id === j.id)!
+      if (j.start !== orig.start) times[j.id] = { start: j.start, end: j.end }
+      if (k > 0) longest = Math.max(longest, (j.start - r[k - 1].end) / MIN)
+    }))
   }
   return { routeOf, times, leftOver, longestGapMinutes: Math.round(longest) }
 }

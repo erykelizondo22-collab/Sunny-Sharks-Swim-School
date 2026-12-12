@@ -83,13 +83,14 @@
           <div><label class="label" for="dr-shift">Move lesson times by up to</label>
             <select id="dr-shift" v-model.number="draftShift" class="input"><option :value="0">Don’t move times</option><option :value="15">15 minutes</option><option :value="30">30 minutes</option><option :value="45">45 minutes</option><option :value="60">60 minutes</option></select></div>
         </div>
-        <p class="text-xs text-gray-500 mb-3 max-w-3xl">A lesson only joins a route if the wait after the route’s last lesson is within the limit (drive time and buffer are always included). If the wait would be longer it starts another route. Allowing times to move lets routes stack tighter; moved lessons are marked, and nothing changes for parents until you press Save.</p>
+        <p class="text-xs text-gray-500 mb-3 max-w-3xl">Routes are built for the lowest cost: waiting between lessons is paid time (a gap of 30 minutes or more counts as an unpaid break), and every extra route means another instructor, so lessons are chained to cut both. A lesson only follows another if the wait is within the limit (drive time and buffer are always included). Allowing times to move lets routes stack tighter; moved lessons are marked, and nothing changes for parents until you press Save.</p>
         <div class="flex flex-wrap items-center gap-3 mb-4">
           <button type="button" class="btn-accent px-5 py-3" :disabled="!draftSource.length" @click="buildDraft">Build routes from {{ draftSource.length }} lesson{{ draftSource.length === 1 ? '' : 's' }}</button>
           <button type="button" class="btn-primary px-5 py-3" :disabled="!draftDirty || savingDraft" @click="saveDraft">{{ savingDraft ? 'Saving…' : movedCount ? `Save routes (moves ${movedCount} lesson time${movedCount === 1 ? '' : 's'})` : 'Save routes' }}</button>
           <span v-if="draftDirty" class="badge-warning">Not saved yet</span>
           <span v-else-if="draftPlans.length" class="badge-success">Saved</span>
           <span v-if="draftPlans.length" class="text-sm text-gray-600">{{ draftRouteCount }} route{{ draftRouteCount === 1 ? '' : 's' }} needed on the busiest day · {{ draftPlans.length }} route-day{{ draftPlans.length === 1 ? '' : 's' }} · longest wait {{ longestWait }} min</span>
+          <span v-if="draftPlans.length" class="text-sm text-gray-600">Paid waiting {{ draftTotals.wait }} min (~{{ money(draftTotals.waitCents) }}) · est. margin {{ money(draftTotals.margin) }}</span>
         </div>
         <p v-if="!draftSource.length && !draftPlans.length" class="text-gray-600">No lessons without an instructor between {{ from }} and {{ to }}. Change the dates at the top to the month you want to plan.</p>
         <div v-if="draftLeft.length" class="card p-4 mb-4 border-yellow-300">
@@ -432,11 +433,20 @@ const draftLeft = ref<{ job: Job; reasons: string[] }[]>([])
 const savingDraft = ref(false)
 const routeChoice = reactive<Record<string, string>>({})
 const draftSource = computed(() => (data.value?.jobs ?? []).filter((j) => !j.instructorId && !isOpen(j)))
+const avgTravelRate = computed(() => {
+  const r = (data.value?.workers ?? []).map((w) => w.travelRateCents ?? w.rateCents)
+  return r.length ? Math.round(r.reduce((a, b) => a + b, 0) / r.length) : 1500
+})
+const draftTotals = computed(() => {
+  let wait = 0, wage = 0, revenue = 0
+  for (const p of draftPlans.value) { wait += p.stats.paidGapMinutes; wage += p.stats.wageCents; revenue += p.stats.revenueCents }
+  return { wait, waitCents: Math.round((wait * avgTravelRate.value) / 60), margin: revenue - wage }
+})
 const draftWorkers = computed<Worker[]>(() => {
   const max = Math.max(0, ...Object.values(draftMap.value))
   const rates = (data.value?.workers ?? []).map((w) => w.rateCents)
   const rate = rates.length ? Math.round(rates.reduce((a, b) => a + b, 0) / rates.length) : 2000
-  return Array.from({ length: max }, (_, i) => ({ id: `route-${i + 1}`, name: `Route ${i + 1}`, rateCents: rate, mileCents: 0, maxDaily: 12 }))
+  return Array.from({ length: max }, (_, i) => ({ id: `route-${i + 1}`, name: `Route ${i + 1}`, rateCents: rate, travelRateCents: avgTravelRate.value, mileCents: 0, maxDaily: 12 }))
 })
 const draftPlans = computed<DayPlan[]>(() => {
   if (!data.value) return []
@@ -464,7 +474,7 @@ function loadSavedDraft() {
 function buildDraft() {
   if (!data.value) return
   error.value = ''; notice.value = ''
-  const res = draftRoutes(draftSource.value, data.value.zones, cfg, { rules: workRules('adult', data.value.breakRule), maxGapMinutes: draftGap.value, shiftMinutes: draftShift.value })
+  const res = draftRoutes(draftSource.value, data.value.zones, cfg, { rules: workRules('adult', data.value.breakRule), maxGapMinutes: draftGap.value, shiftMinutes: draftShift.value, travelRateCents: avgTravelRate.value })
   draftMap.value = res.routeOf; draftTimes.value = res.times; draftLeft.value = res.leftOver; draftDirty.value = true
   for (const k of Object.keys(routeChoice)) delete routeChoice[k]
 }
