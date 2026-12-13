@@ -58,7 +58,7 @@ export const OWNER_NAV: NavSet = {
   more: [
     { to: '/owner/availability', label: 'Instructor Availability', icon: I.clock },
     { to: '/owner/instructors', label: 'Instructors', icon: I.user },
-    { to: '/owner/waivers', label: 'Waivers', icon: I.shield },
+    { to: '/owner/waivers', label: 'Waivers & Fees', icon: I.shield },
     { to: '/owner/pools', label: 'Pools & Hiring', icon: I.users },
     { to: '/owner/capacity', label: 'Hiring & Capacity', icon: I.chart },
     { to: '/owner/payroll', label: 'Payroll', icon: I.cash },

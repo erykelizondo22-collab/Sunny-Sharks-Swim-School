@@ -10,6 +10,7 @@
 
     <p v-if="error" class="text-red-600 mb-4" role="alert">{{ error }}</p>
     <p v-if="notice" class="text-green-700 mb-4" role="status">{{ notice }}</p>
+    <p v-if="owedTotal" class="mb-4 rounded border border-amber-300 bg-amber-50 text-amber-900 p-3" role="alert">You have {{ money(owedTotal) }} in late-cancellation fees. Please pay it to {{ brandName }} (or contact us){{ blockOwed ? ' before booking more lessons' : '' }}.</p>
     <p v-if="loading" class="text-gray-500">Loading…</p>
 
     <template v-else>
@@ -32,11 +33,11 @@
               <span :class="statusBadge(b.status)">{{ label(b.status) }}</span>
             </div>
 
-            <div v-if="canChange(b)" class="mt-4 flex flex-wrap gap-3 text-sm">
-              <button type="button" class="btn-outline px-4 py-2" @click="openReschedule(b)">Reschedule</button>
+            <div class="mt-4 flex flex-wrap gap-3 text-sm">
+              <button v-if="canChange(b)" type="button" class="btn-outline px-4 py-2" @click="openReschedule(b)">Reschedule</button>
               <button type="button" class="btn-ghost px-4 py-2 text-red-600" :disabled="busy === b.id" @click="cancel(b)">Cancel</button>
             </div>
-            <p v-else class="mt-3 text-sm text-gray-500">Changes within {{ cutoff }} hours of the lesson need a call or email to us.</p>
+            <p v-if="!canChange(b)" class="mt-3 text-sm text-gray-500">Rescheduling closes {{ Math.max(24, cutoff) }} hours before the lesson.<template v-if="feeFor(b)"> Cancelling now costs a late fee of {{ money(feeFor(b)) }}.</template></p>
 
             <form v-if="resched.id === b.id" class="mt-4 border-t border-gray-100 pt-4 flex flex-wrap items-end gap-3" @submit.prevent="doReschedule(b)">
               <div><label class="label" :for="`rd-${b.id}`">New date</label><input :id="`rd-${b.id}`" v-model="resched.date" type="date" class="input" :min="minDate" required /></div>
@@ -111,6 +112,13 @@ const upcomingByMonth = computed(() => {
   return groups
 })
 const past = computed(() => bookings.value.filter((b) => !upcoming.value.includes(b)).sort((a, b) => b.scheduled_start.localeCompare(a.scheduled_start)))
+const lateFee = computed(() => Number((siteConfig.config?.policies as any)?.late_cancel_fee_cents ?? 0))
+const blockOwed = computed(() => Number((siteConfig.config?.policies as any)?.block_booking_when_fee_owed ?? 1) > 0)
+const brandName = computed(() => (siteConfig.config?.branding as any)?.brand_name || 'us')
+const owedTotal = ref(0)
+const money = (c: number) => `$${(c / 100).toFixed(2)}`
+// A fee only applies to a lesson we have confirmed, cancelled inside the cutoff
+const feeFor = (b: any) => (b.status === 'confirmed' && !canChange(b) ? lateFee.value : 0)
 const canChange = (b: any) => new Date(b.scheduled_start).getTime() - Date.now() > Math.max(24, cutoff.value) * 3600000
 
 async function load() {
@@ -120,6 +128,8 @@ async function load() {
   ])
   if (b.error) error.value = b.error.message
   bookings.value = b.data ?? []
+  const fe = await supabase.from('cancellation_fees').select('amount_cents').eq('status', 'owed')
+  owedTotal.value = (fe.data ?? []).reduce((t: number, x: any) => t + x.amount_cents, 0)
   instructors.value = Object.fromEntries((i.data ?? []).map((x: any) => [x.id, x.full_name]))
   loading.value = false
 }
@@ -152,14 +162,17 @@ async function doReschedule(b: any) {
 }
 
 async function cancel(b: any) {
-  if (!window.confirm('Cancel this lesson? Your credit is kept.')) return
+  const fee = feeFor(b)
+  const msg = fee
+    ? `This lesson is less than ${Math.max(24, cutoff.value)} hours away, so cancelling now costs a ${money(fee)} late-cancellation fee. Your lesson credit is kept. Cancel anyway?`
+    : 'Cancel this lesson? Your credit is kept.'
+  if (!window.confirm(msg)) return
   error.value = ''; notice.value = ''; busy.value = b.id
-  // Credits are only spent when a lesson is completed, so cancelling keeps the credit.
-  const { data, error: err } = await supabase.from('bookings').update({ status: 'cancelled', cancellation_reason: 'Cancelled by client' }).eq('id', b.id).select('id')
+  const { data, error: err } = await supabase.rpc('cancel_booking', { p_booking: b.id })
   busy.value = ''
   if (err) { error.value = err.message; return }
-  if (!data?.length) { error.value = `This lesson can’t be cancelled online anymore. Please contact us.`; return }
-  notice.value = 'Lesson cancelled.'
+  const r: any = data ?? {}
+  notice.value = r.late ? `Lesson cancelled. A ${money(r.fee_cents)} late-cancellation fee was added to your account.` : 'Lesson cancelled.'
   await load()
 }
 

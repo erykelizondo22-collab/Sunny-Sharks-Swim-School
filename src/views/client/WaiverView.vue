@@ -17,6 +17,11 @@
       <article class="waiver-doc mt-6 text-sm leading-relaxed space-y-3">
         <h2 class="font-bold text-base">{{ signed.document.title }}</h2>
         <p class="notice">{{ signed.document.notice }}</p>
+        <div v-if="signed.document.fees" class="border rounded p-3 bg-gray-50">
+          <p class="font-semibold">Lesson prices and cancellation fee at signing</p>
+          <ul class="list-disc pl-5"><li v-for="p in signed.document.fees.packages" :key="p.name">{{ p.name }}: {{ money(p.price_cents) }} for {{ p.lessons }} lesson{{ p.lessons === 1 ? '' : 's' }}</li></ul>
+          <p v-if="signed.document.fees.late_cancel_fee_cents">Late cancellation (under {{ signed.document.fees.cancel_cutoff_hours }} hours): {{ money(signed.document.fees.late_cancel_fee_cents) }} per lesson.</p>
+        </div>
         <p>{{ signed.document.intro }}</p>
         <ul class="list-disc pl-5 space-y-2"><li v-for="c in signed.document.clauses" :key="c.id">{{ c.text }}</li></ul>
         <p>{{ signed.document.adult_text }}</p>
@@ -73,6 +78,11 @@
         <h2 class="font-semibold text-lg">{{ doc.title }}</h2>
         <p v-if="!doc.notice_verified" class="text-xs bg-amber-50 border border-amber-300 text-amber-900 rounded p-2">Draft wording awaiting attorney review. Do not launch until this banner is gone (owner: see Owner &gt; Waivers).</p>
         <p v-if="isMinor" class="notice">{{ fill(doc.notice) }}</p>
+        <div v-if="fees" class="text-sm leading-relaxed border rounded p-3 bg-gray-50">
+          <p class="font-semibold">Lesson prices and cancellation fee (as listed on our website today)</p>
+          <ul class="list-disc pl-5 mt-1"><li v-for="p in fees.packages" :key="p.name">{{ p.name }}: {{ money(p.price_cents) }} for {{ p.lessons }} lesson{{ p.lessons === 1 ? '' : 's' }}<template v-if="p.lessons > 1"> ({{ money(Math.round(p.price_cents / p.lessons)) }} per lesson)</template><template v-if="p.group"> per family, shared between families</template></li></ul>
+          <p v-if="fees.late_cancel_fee_cents" class="mt-1">Cancelling a confirmed lesson less than {{ fees.cancel_cutoff_hours }} hours before it starts costs {{ money(fees.late_cancel_fee_cents) }} per lesson, and further bookings may be paused until it is paid. Cancelling earlier is free.</p>
+        </div>
         <p class="text-sm leading-relaxed">{{ fill(doc.intro) }}</p>
         <div v-for="c in doc.clauses" :key="c.id" class="flex gap-3 items-start text-sm leading-relaxed">
           <input :id="'c-' + c.id" v-model="agreed[c.id]" type="checkbox" class="mt-1" />
@@ -102,6 +112,8 @@ const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 const loading = ref(true), saving = ref(false), error = ref('')
+const fees = ref<any>(null)
+const money = (c: number) => `$${(c / 100).toFixed(2)}`
 const doc = ref<any>(null), signed = ref<any>(null), swimmer = ref<any>(null)
 const today = new Date().toISOString().slice(0, 10)
 const f = reactive<any>({ swimmer_name: '', dob: '', parent_name: '', relationship: 'parent', phone: '', email: '', text_ok: true, emergency: '', good_health: '', learning: '', sensitive: '', trauma: '', other: '', signer: '' })
@@ -132,6 +144,7 @@ onMounted(async () => {
     supabase.from('waiver_signatures').select('*').eq('swimmer_id', id).order('signed_at', { ascending: false }).limit(1).maybeSingle(),
   ])
   swimmer.value = sw.data; doc.value = cur.data
+  fees.value = (await supabase.rpc('waiver_fees')).data
   if (!sw.data) error.value = 'Swimmer not found.'
   else if (!cur.data) error.value = 'No waiver has been published yet.'
   if (sig.data && cur.data && sig.data.waiver_version >= cur.data.version) signed.value = sig.data

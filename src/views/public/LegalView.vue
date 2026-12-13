@@ -40,7 +40,7 @@
       <h2>Scheduling</h2>
       <p>Lesson requests start as “pending”. We confirm each month’s schedule and instructor ahead of time, and we run a time once enough families in an area have booked. If we cannot run your time we will offer another nearby time, or you keep your credit. You are not charged for a lesson that does not happen.</p>
       <h2>Cancellations, rescheduling and no-shows</h2>
-      <p>You can change a lesson request until the cutoff shown when you book. A lesson cancelled after the cutoff, or missed because no one is available at the address, may use up the lesson credit. We may reschedule for weather, lightning or unsafe pool conditions without using a credit.</p>
+      <p>You can change a lesson request until the cutoff shown when you book. Cancelling a confirmed lesson less than {{ cutoffHours }} hours before it starts costs a late-cancellation fee of {{ feeText }} per lesson (your lesson credit is kept), and new bookings may be paused until the fee is paid. Cancelling earlier is free, and lessons we have not yet confirmed are always free to cancel. A lesson missed because no one is available at the address may use up the lesson credit. We may reschedule for weather, lightning or unsafe pool conditions without using a credit.</p>
       <h2>Your pool and safety</h2>
       <p>The lesson location must be a safe pool you have permission to use. A parent or guardian of a minor swimmer must be present at the property for the whole lesson. We may stop a lesson at any time for safety.</p>
       <h2>Photos and media</h2>
@@ -63,6 +63,9 @@ const route = useRoute()
 const site: any = useSiteConfigStore()
 const kind = computed(() => (route.name === 'privacy' ? 'privacy' : 'terms'))
 const brand = computed(() => site.branding?.brand_name || 'Sunny Sharks Swim School')
+const pol = computed<any>(() => site.config?.policies ?? {})
+const cutoffHours = computed(() => Math.max(24, Number(pol.value.reschedule_cutoff_hours ?? 24)))
+const feeText = computed(() => `$${(Number(pol.value.late_cancel_fee_cents ?? 0) / 100).toFixed(2)}`)
 const email = computed(() => site.branding?.contact_email || '')
 </script>
 
