@@ -6,8 +6,8 @@
 
     <div v-if="current" class="card p-5 mb-6">
       <p class="font-semibold">Current version: {{ current.version }} · published {{ new Date(current.published_at).toLocaleDateString('en-US') }}</p>
-      <p v-if="!current.notice_verified" class="mt-2 text-sm bg-amber-50 border border-amber-300 text-amber-900 rounded p-2">This wording has not been confirmed by an attorney. Florida only enforces a parent’s waiver for a child if it contains the exact notice from Fla. Stat. § 744.301(3). Have a Florida attorney confirm it, then publish the confirmed text as a new version.</p>
-      <p v-else class="mt-2 text-sm text-green-700">Marked as confirmed by an attorney.</p>
+      <p v-if="current.notice_verified" class="mt-2 text-sm text-green-700">The parent notice matches the wording in Fla. Stat. § 744.301(3)(b). This waiver has not been reviewed by a Florida attorney.</p>
+      <p v-else class="mt-2 text-sm bg-amber-50 border border-amber-300 text-amber-900 rounded p-2">The parent notice has not been checked against the statute.</p>
       <p class="text-sm text-gray-600 mt-2">{{ signed }} swimmer(s) have signed · {{ unsigned }} active swimmer(s) have not.</p>
     </div>
 
@@ -48,9 +48,9 @@
             <p v-if="r.health.sensitive">Sensitivities: {{ r.health.sensitive }}</p><p v-if="r.health.trauma">Water experiences: {{ r.health.trauma }}</p><p v-if="r.health.other">Other: {{ r.health.other }}</p>
             <p class="mt-2 text-xs text-gray-600">Born {{ r.swimmer_dob }} · texting {{ r.text_ok ? 'okay' : 'not okay' }} · {{ r.email }} · fingerprint {{ r.document_hash }}</p>
             <details class="mt-2"><summary class="cursor-pointer">Signed text</summary>
-              <p class="mt-2 font-bold uppercase">{{ r.document.notice }}</p><p class="mt-2">{{ r.document.intro }}</p>
+              <p v-if="r.document.notice" class="mt-2 font-bold uppercase whitespace-pre-line">{{ r.document.notice }}</p><p class="mt-2">{{ r.document.intro }}</p>
               <ul class="list-disc pl-5 mt-2"><li v-for="c in r.document.clauses" :key="c.id">{{ c.text }}</li></ul>
-              <p class="mt-2">{{ r.document.adult_text }}</p><p class="mt-2">{{ r.document.minor_text }}</p></details>
+              <p v-if="r.document.adult_text" class="mt-2">{{ r.document.adult_text }}</p><p v-if="r.document.minor_text" class="mt-2">{{ r.document.minor_text }}</p></details>
           </td></tr>
         </tbody>
       </table>

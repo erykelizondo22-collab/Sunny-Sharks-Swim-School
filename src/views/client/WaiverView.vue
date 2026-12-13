@@ -16,7 +16,7 @@
       </div>
       <article class="waiver-doc mt-6 text-sm leading-relaxed space-y-3">
         <h2 class="font-bold text-base">{{ signed.document.title }}</h2>
-        <p class="notice">{{ signed.document.notice }}</p>
+        <p v-if="signed.document.notice" class="notice">{{ signed.document.notice }}</p>
         <div v-if="signed.document.fees" class="border rounded p-3 bg-gray-50">
           <p class="font-semibold">Lesson prices and cancellation fee at signing</p>
           <ul class="list-disc pl-5"><li v-for="p in signed.document.fees.packages" :key="p.name">{{ p.name }}: {{ money(p.price_cents) }} for {{ p.lessons }} lesson{{ p.lessons === 1 ? '' : 's' }}</li></ul>
@@ -24,8 +24,8 @@
         </div>
         <p>{{ signed.document.intro }}</p>
         <ul class="list-disc pl-5 space-y-2"><li v-for="c in signed.document.clauses" :key="c.id">{{ c.text }}</li></ul>
-        <p>{{ signed.document.adult_text }}</p>
-        <p>{{ signed.document.minor_text }}</p>
+        <p v-if="signed.document.adult_text">{{ signed.document.adult_text }}</p>
+        <p v-if="signed.document.minor_text">{{ signed.document.minor_text }}</p>
         <p class="font-semibold">{{ signed.document.final_text }}</p>
         <p class="text-xs text-gray-500">Signed electronically by {{ signed.signer_name }}{{ signed.relationship !== 'self' ? ` (${signed.relationship} of ${signed.swimmer_name})` : '' }} · {{ when(signed.signed_at) }} · Fingerprint {{ signed.document_hash.slice(0, 16) }}</p>
       </article>
@@ -76,7 +76,7 @@
 
       <div class="card p-6 space-y-4">
         <h2 class="font-semibold text-lg">{{ doc.title }}</h2>
-        <p v-if="!doc.notice_verified" class="text-xs bg-amber-50 border border-amber-300 text-amber-900 rounded p-2">Draft wording awaiting attorney review. Do not launch until this banner is gone (owner: see Owner &gt; Waivers).</p>
+        
         <p v-if="isMinor" class="notice">{{ fill(doc.notice) }}</p>
         <div v-if="fees" class="text-sm leading-relaxed border rounded p-3 bg-gray-50">
           <p class="font-semibold">Lesson prices and cancellation fee (as listed on our website today)</p>
@@ -84,15 +84,18 @@
           <p v-if="fees.late_cancel_fee_cents" class="mt-1">Cancelling a confirmed lesson less than {{ fees.cancel_cutoff_hours }} hours before it starts costs {{ money(fees.late_cancel_fee_cents) }} per lesson, and further bookings may be paused until it is paid. Cancelling earlier is free.</p>
         </div>
         <p class="text-sm leading-relaxed">{{ fill(doc.intro) }}</p>
-        <div v-for="c in doc.clauses" :key="c.id" class="flex gap-3 items-start text-sm leading-relaxed">
+        <p v-if="age === null" class="text-sm text-gray-600">Enter the swimmer’s date of birth above to see the agreement that applies.</p>
+        <div v-for="c in visibleClauses" :key="c.id" class="flex gap-3 items-start text-sm leading-relaxed">
           <input :id="'c-' + c.id" v-model="agreed[c.id]" type="checkbox" class="mt-1" />
           <label :for="'c-' + c.id">{{ fill(c.text) }}</label>
         </div>
+        <template v-if="age !== null">
         <p class="text-sm leading-relaxed">{{ isMinor ? fill(doc.minor_text) : fill(doc.adult_text) }}</p>
         <div class="flex gap-3 items-start text-sm font-semibold leading-relaxed">
           <input id="c-final" v-model="agreed.final" type="checkbox" class="mt-1" />
           <label for="c-final">{{ fill(doc.final_text) }}</label>
         </div>
+        </template>
         <div><label class="label" for="w-sig">Type your full name to sign</label><input id="w-sig" v-model="f.signer" class="input" required maxlength="80" autocomplete="name" /></div>
       </div>
 
@@ -126,6 +129,7 @@ const age = computed(() => {
   if (n < new Date(n.getFullYear(), b.getMonth(), b.getDate())) a--
   return a
 })
+const visibleClauses = computed(() => age.value === null ? [] : (doc.value?.clauses ?? []).filter((c: any) => ['all', age.value! < 18 ? 'minor' : 'adult'].includes(c.for ?? 'all')))
 const isMinor = computed(() => age.value !== null && age.value < 18)
 const fill = (t: string) => (t ?? '').split('{{party}}').join(doc.value?.released_party ?? '')
 const when = (d: string) => new Date(d).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' })
@@ -161,7 +165,7 @@ onMounted(async () => {
 async function submit() {
   error.value = ''
   if (!doc.value) return
-  const missing = doc.value.clauses.some((c: any) => !agreed[c.id]) || !agreed.final
+  const missing = !visibleClauses.value.length || visibleClauses.value.some((c: any) => !agreed[c.id]) || !agreed.final
   if (missing) { error.value = 'Please check every box to accept the agreement.'; return }
   if (f.signer.trim().toLowerCase() !== (isMinor.value ? (f.parent_name || '') : f.swimmer_name).trim().toLowerCase()
       && !window.confirm('The name you typed is different from the parent/guardian (or adult swimmer) name above. Sign anyway?')) return
@@ -179,7 +183,7 @@ async function submit() {
 </script>
 
 <style scoped>
-/* Florida 744.301(3)(b): the parent notice must be uppercase, at least 5 points larger than the rest, and clearly distinguishable */
-.notice { font-size: 1.125rem; line-height: 1.5; font-weight: 700; text-transform: uppercase; border: 2px solid currentColor; padding: .75rem; border-radius: .375rem; }
+/* Florida 744.301(3)(b): the parent notice must be uppercase, at least 5 points larger than the rest of the waiver (body text is 14px = 10.5pt; this is 22.4px = 16.8pt), and clearly distinguishable */
+.notice { font-size: 1.4rem; line-height: 1.45; white-space: pre-line; font-weight: 700; text-transform: uppercase; border: 2px solid currentColor; padding: .75rem; border-radius: .375rem; }
 @media print { .waiver-doc { font-size: 11pt } }
 </style>
