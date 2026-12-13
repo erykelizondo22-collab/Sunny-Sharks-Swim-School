@@ -43,6 +43,8 @@
         <p class="font-semibold text-lg">{{ s.nickname }}</p>
         <p class="text-sm text-gray-600">{{ s.age_group }} · {{ titleCase(s.skill_level) }}</p>
         <p v-if="s.comfort_notes" class="text-sm text-gray-700 mt-2">{{ s.comfort_notes }}</p>
+        <p v-if="signedIds.has(s.id)" class="text-sm text-green-700 mt-2">✓ Waiver signed · <router-link :to="`/client/waiver?swimmer=${s.id}`" class="underline">view</router-link></p>
+        <router-link v-else :to="`/client/waiver?swimmer=${s.id}`" class="inline-block mt-2 text-sm font-medium text-amber-800 bg-amber-50 border border-amber-300 rounded px-2 py-1">Sign waiver to book lessons</router-link>
         <div class="flex gap-3 mt-4 text-sm">
           <button type="button" class="text-primary hover:underline" @click="edit(s)">Edit</button>
           <button type="button" class="text-red-600 hover:underline" @click="archive(s)">Remove</button>
@@ -62,6 +64,7 @@ const auth = useAuthStore()
 const AGE_GROUPS = ['Under 3', '3–5', '6–8', '9–12', 'Teen', 'Adult']
 
 const swimmers = ref<any[]>([])
+const signedIds = ref<Set<string>>(new Set())
 const loading = ref(true)
 const saving = ref(false)
 const editing = ref(false)
@@ -73,6 +76,12 @@ async function load() {
   const { data, error: err } = await supabase.from('swimmers').select('*').eq('is_active', true).order('created_at')
   if (err) error.value = err.message
   swimmers.value = data ?? []
+  const [sig, cur] = await Promise.all([
+    supabase.from('waiver_signatures').select('swimmer_id, waiver_version'),
+    supabase.from('waiver_versions').select('version, requires_resign').order('version', { ascending: false }),
+  ])
+  const need = Math.max(1, ...((cur.data ?? []).filter((v: any) => v.requires_resign).map((v: any) => v.version)))
+  signedIds.value = new Set((sig.data ?? []).filter((x: any) => x.waiver_version >= need).map((x: any) => x.swimmer_id))
   loading.value = false
 }
 

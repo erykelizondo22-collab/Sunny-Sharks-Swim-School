@@ -76,6 +76,7 @@
         </div>
         <div class="border-t border-gray-200 mt-8 pt-8 text-center text-sm text-gray-500">
           <p>{{ content.footer.copyright || `© ${new Date().getFullYear()} ${brandName}. All rights reserved.` }}</p>
+          <p class="mt-2"><router-link to="/terms" class="hover:text-primary">Terms</router-link> · <router-link to="/privacy" class="hover:text-primary">Privacy</router-link></p>
         </div>
       </div>
     </footer>

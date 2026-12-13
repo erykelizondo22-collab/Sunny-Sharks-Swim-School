@@ -1,0 +1,63 @@
+<template>
+  <div>
+    <h1 class="text-3xl font-bold mb-1">Waivers</h1>
+    <p class="text-gray-600 mb-6">Every signed liability waiver, saved exactly as the family saw it. Signed copies can’t be edited or deleted.</p>
+    <p v-if="error" class="text-red-600 mb-4" role="alert">{{ error }}</p>
+
+    <div v-if="current" class="card p-5 mb-6">
+      <p class="font-semibold">Current version: {{ current.version }} · published {{ new Date(current.published_at).toLocaleDateString('en-US') }}</p>
+      <p v-if="!current.notice_verified" class="mt-2 text-sm bg-amber-50 border border-amber-300 text-amber-900 rounded p-2">This wording has not been confirmed by an attorney. Florida only enforces a parent’s waiver for a child if it contains the exact notice from Fla. Stat. § 744.301(3). Have a Florida attorney confirm it, then publish the confirmed text as a new version.</p>
+      <p v-else class="mt-2 text-sm text-green-700">Marked as confirmed by an attorney.</p>
+      <p class="text-sm text-gray-600 mt-2">{{ signed }} swimmer(s) have signed · {{ unsigned }} active swimmer(s) have not.</p>
+    </div>
+
+    <h2 class="font-semibold text-lg mb-2">Signed waivers</h2>
+    <p v-if="loading" class="text-gray-500">Loading…</p>
+    <p v-else-if="!rows.length" class="text-gray-600">Nothing signed yet.</p>
+    <div class="overflow-x-auto">
+      <table v-if="rows.length" class="w-full text-sm">
+        <thead><tr class="text-left border-b"><th class="py-2 pr-3">Swimmer</th><th class="pr-3">Signed by</th><th class="pr-3">Phone</th><th class="pr-3">Emergency</th><th class="pr-3">Signed</th><th class="pr-3">Ver.</th><th /></tr></thead>
+        <tbody>
+          <tr v-for="r in rows" :key="r.id" class="border-b align-top">
+            <td class="py-2 pr-3">{{ r.swimmer_name }}</td>
+            <td class="pr-3">{{ r.signer_name }} <span class="text-gray-500">({{ r.relationship }})</span></td>
+            <td class="pr-3">{{ r.phone }}</td><td class="pr-3">{{ r.emergency_contact }}</td>
+            <td class="pr-3">{{ new Date(r.signed_at).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' }) }}</td>
+            <td class="pr-3">{{ r.waiver_version }}</td>
+            <td><button type="button" class="text-primary hover:underline" @click="open = open === r.id ? '' : r.id">{{ open === r.id ? 'Hide' : 'View' }}</button></td>
+          </tr>
+          <tr v-for="r in rows.filter((x) => x.id === open)" :key="r.id + 'd'"><td colspan="7" class="bg-gray-50 p-4">
+            <p class="font-semibold">Health: good health {{ r.health.good_health }}; learning disability {{ r.health.learning_disability }}</p>
+            <p v-if="r.health.sensitive">Sensitivities: {{ r.health.sensitive }}</p><p v-if="r.health.trauma">Water experiences: {{ r.health.trauma }}</p><p v-if="r.health.other">Other: {{ r.health.other }}</p>
+            <p class="mt-2 text-xs text-gray-600">Born {{ r.swimmer_dob }} · texting {{ r.text_ok ? 'okay' : 'not okay' }} · {{ r.email }} · fingerprint {{ r.document_hash }}</p>
+            <details class="mt-2"><summary class="cursor-pointer">Signed text</summary>
+              <p class="mt-2 font-bold uppercase">{{ r.document.notice }}</p><p class="mt-2">{{ r.document.intro }}</p>
+              <ul class="list-disc pl-5 mt-2"><li v-for="c in r.document.clauses" :key="c.id">{{ c.text }}</li></ul>
+              <p class="mt-2">{{ r.document.adult_text }}</p><p class="mt-2">{{ r.document.minor_text }}</p></details>
+          </td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { supabase } from '@/utils/supabase'
+const rows = ref<any[]>([]), current = ref<any>(null), loading = ref(true), error = ref(''), open = ref('')
+const signed = ref(0), unsigned = ref(0)
+onMounted(async () => {
+  const [s, c, sw] = await Promise.all([
+    supabase.from('waiver_signatures').select('*').order('signed_at', { ascending: false }).limit(500),
+    supabase.from('waiver_versions').select('version, published_at, notice_verified').eq('is_current', true).maybeSingle(),
+    supabase.from('swimmers').select('id').eq('is_active', true),
+  ])
+  if (s.error) error.value = s.error.message
+  rows.value = s.data ?? []; current.value = c.data
+  const ids = new Set(rows.value.map((r) => r.swimmer_id))
+  const act = sw.data ?? []
+  signed.value = act.filter((x: any) => ids.has(x.id)).length
+  unsigned.value = act.length - signed.value
+  loading.value = false
+})
+</script>

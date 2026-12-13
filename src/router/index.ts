@@ -8,6 +8,7 @@ const Packages = () => import('@/views/public/PackagesView.vue')
 const About = () => import('@/views/public/AboutView.vue')
 const Contact = () => import('@/views/public/ContactView.vue')
 const CustomPage = () => import('@/views/public/PageView.vue')
+const Legal = () => import('@/views/public/LegalView.vue')
 const CheckoutSuccess = () => import('@/views/public/CheckoutSuccessView.vue')
 const CheckoutCancel = () => import('@/views/public/CheckoutCancelView.vue')
 
@@ -57,6 +58,8 @@ const OwnerRoutes = () => import('@/views/owner/RoutesView.vue')
 const OwnerPayroll = () => import('@/views/owner/PayrollView.vue')
 const OwnerPayouts = () => import('@/views/owner/PayoutsView.vue')
 const OwnerClients = () => import('@/views/owner/ClientsView.vue')
+const OwnerWaivers = () => import('@/views/owner/WaiversView.vue')
+const ClientWaiver = () => import('@/views/client/WaiverView.vue')
 const OwnerInstructors = () => import('@/views/owner/InstructorsView.vue')
 const OwnerPackages = () => import('@/views/owner/PackagesView.vue')
 const OwnerZones = () => import('@/views/owner/ZonesView.vue')
@@ -72,6 +75,8 @@ const routes = [
       { path: 'packages', component: Packages, name: 'packages' },
       { path: 'about', component: About, name: 'about' },
       { path: 'contact', component: Contact, name: 'contact' },
+      { path: 'privacy', component: Legal, name: 'privacy' },
+      { path: 'terms', component: Legal, name: 'terms' },
       { path: 'p/:slug', component: CustomPage, name: 'custom-page' },
       { path: 'checkout/success', component: CheckoutSuccess, name: 'checkout-success' },
       { path: 'checkout/cancel', component: CheckoutCancel, name: 'checkout-cancel' },
@@ -102,6 +107,7 @@ const routes = [
       { path: 'bookings', component: ClientBookings, name: 'client-bookings' },
       { path: 'book', component: BookLesson, name: 'client-book-lesson' },
       { path: 'swimmers', component: ClientSwimmers, name: 'client-swimmers' },
+      { path: 'waiver', component: ClientWaiver, name: 'client-waiver' },
       { path: 'credits', component: ClientCredits, name: 'client-credits' },
       { path: 'groups', component: ClientGroups, name: 'client-groups' },
       { path: 'profile', component: ClientProfile, name: 'client-profile' },
@@ -147,6 +153,7 @@ const routes = [
       { path: 'payroll', component: OwnerPayroll, name: 'owner-payroll' },
       { path: 'payouts', component: OwnerPayouts, name: 'owner-payouts' },
       { path: 'clients', component: OwnerClients, name: 'owner-clients' },
+      { path: 'waivers', component: OwnerWaivers, name: 'owner-waivers' },
       { path: 'instructors', component: OwnerInstructors, name: 'owner-instructors' },
       { path: 'packages', component: OwnerPackages, name: 'owner-packages' },
       { path: 'zones', component: OwnerZones, name: 'owner-zones' },

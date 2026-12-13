@@ -28,6 +28,7 @@
         <input id="password" v-model="password" type="password" class="input" autocomplete="new-password" minlength="8" required />
         <p class="mt-1 text-xs text-gray-500">At least 8 characters.</p>
       </div>
+      <p class="text-xs text-gray-500">By creating an account you agree to our <router-link to="/terms" class="underline" target="_blank">Terms</router-link> and <router-link to="/privacy" class="underline" target="_blank">Privacy Policy</router-link>.</p>
       <p v-if="error" class="text-sm text-red-600" role="alert">{{ error }}</p>
       <button type="submit" class="btn-primary w-full" :disabled="loading">
         {{ loading ? 'Creating account…' : 'Create account' }}

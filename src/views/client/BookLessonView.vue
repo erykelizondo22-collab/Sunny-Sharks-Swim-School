@@ -86,12 +86,13 @@
           <p>We run each pool time once enough families in your area have booked, so every instructor’s day is full. We confirm each month’s schedule about {{ cfg.lead }} days ahead. If we can’t run your time, we’ll offer you another nearby time, or you keep your lesson credit. You’re never charged for a lesson that doesn’t happen. Lessons are {{ LESSON_MINUTES }} minutes; you can change your request up to {{ cutoff }} hours before.</p>
         </div>
 
+        <p v-if="needsWaiver" class="text-amber-900 bg-amber-50 border border-amber-300 rounded p-3" role="alert">This swimmer needs a signed liability waiver before lessons can be booked. <router-link :to="`/client/waiver?swimmer=${form.swimmerId}`" class="underline font-medium">Sign the waiver</router-link></p>
         <p v-if="error" class="text-red-600" role="alert">{{ error }}</p>
         <p v-if="success" class="text-green-700" role="status">
           {{ doneCount > 1 ? `${doneCount} weekly lessons requested!` : 'Request received!' }} They show as “pending” until we confirm the schedule and your instructor.
           <router-link to="/client/bookings" class="underline font-medium">View my bookings</router-link>
         </p>
-        <button class="btn-primary w-full" :disabled="submitting || form.slot === null || (mode === 'weekly' && !planOk.length)">{{ submitting ? 'Booking…' : mode === 'weekly' ? `Request ${planOk.length || ''} weekly lesson${planOk.length === 1 ? '' : 's'}` : 'Request this time' }}</button>
+        <button class="btn-primary w-full" :disabled="needsWaiver || submitting || form.slot === null || (mode === 'weekly' && !planOk.length)">{{ submitting ? 'Booking…' : mode === 'weekly' ? `Request ${planOk.length || ''} weekly lesson${planOk.length === 1 ? '' : 's'}` : 'Request this time' }}</button>
       </form>
     </template>
   </div>
@@ -118,6 +119,7 @@ const siteConfig = useSiteConfigStore()
 const cutoff = computed(() => Number((siteConfig.config?.policies as any)?.reschedule_cutoff_hours ?? 24))
 
 const swimmers = ref<any[]>([])
+const signedIds = ref<Set<string>>(new Set())
 const addresses = ref<any[]>([])
 const credits = ref<any[]>([])
 const names = ref<Record<string, string>>({})
@@ -194,6 +196,7 @@ watch(() => [form.addressId, form.date], loadSlots)
 
 // A credit is only available if it isn't already spoken for by upcoming bookings
 const usableCredits = computed(() => credits.value.filter((c) => c.available > 0))
+const needsWaiver = computed(() => !!form.swimmerId && !signedIds.value.has(form.swimmerId))
 const blockers = computed(() => {
   const out: { text: string; to: string; action: string }[] = []
   if (!swimmers.value.length) out.push({ text: 'Add a swimmer.', to: '/client/swimmers', action: 'Add swimmer' })
@@ -212,6 +215,11 @@ async function load() {
     supabase.from('bookings').select('credit_id').in('status', ['pending', 'confirmed']).gte('scheduled_start', now),
   ])
   swimmers.value = s.data ?? []
+  {
+    const [sg, cv] = await Promise.all([supabase.from('waiver_signatures').select('swimmer_id, waiver_version'), supabase.from('waiver_versions').select('version, requires_resign')])
+    const need = Math.max(1, ...((cv.data ?? []).filter((v: any) => v.requires_resign).map((v: any) => v.version)))
+    signedIds.value = (cv.data ?? []).length ? new Set((sg.data ?? []).filter((x: any) => x.waiver_version >= need).map((x: any) => x.swimmer_id)) : new Set((s.data ?? []).map((x: any) => x.id))
+  }
   addresses.value = a.data ?? []
   names.value = Object.fromEntries((p.data ?? []).map((x: any) => [x.id, x.name]))
   const held: Record<string, number> = {}
