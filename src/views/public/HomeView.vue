@@ -47,14 +47,7 @@
               <span class="absolute -top-5 -right-3 sm:-right-6 w-24 h-24 sm:w-32 sm:h-32 rounded-full bg-accent-400" aria-hidden="true"></span>
               <span class="absolute -bottom-4 -left-4 w-full h-full rounded-[2.5rem] bg-primary-200/70" aria-hidden="true"></span>
               <div class="relative aspect-[4/5] sm:aspect-[5/6] rounded-[2.5rem] overflow-hidden bg-primary-100 shadow-xl shadow-primary-900/10">
-                <img v-if="hero" :src="hero.url" :alt="hero.alt || 'A swim lesson in a backyard pool'" class="absolute inset-0 w-full h-full object-cover" />
-                <svg v-else class="absolute inset-0 w-full h-full" viewBox="0 0 480 576" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Pool water with a shark fin">
-                  <rect width="480" height="576" style="fill: rgb(var(--color-primary-400))" />
-                  <path d="M0 300 C80 270 160 330 240 300 S400 270 480 300 V576 H0Z" style="fill: rgb(var(--color-primary-500))" />
-                  <path d="M0 380 C80 350 160 410 240 380 S400 350 480 380 V576 H0Z" style="fill: rgb(var(--color-primary-600))" />
-                  <path d="M0 460 C80 430 160 490 240 460 S400 430 480 460 V576 H0Z" style="fill: rgb(var(--color-primary-700))" />
-                  <path d="M170 300 C200 230 240 190 268 160 C272 220 292 262 330 300 Z" style="fill: rgb(var(--color-primary-900))" />
-                </svg>
+                <HeroSlideshow />
               </div>
             </div>
           </div>
@@ -210,6 +203,7 @@ import { LESSON_STEPS as steps } from '@/utils/steps'
 import { setPageMeta, setJsonLd } from '@/utils/pageMeta'
 import SmartLink from '@/components/SmartLink.vue'
 import InstructorGrid from '@/components/InstructorGrid.vue'
+import HeroSlideshow from '@/components/HeroSlideshow.vue'
 import BlockRenderer from '@/components/BlockRenderer.vue'
 import ZipLookup from '@/components/ZipLookup.vue'
 import PhotoGallery from '@/components/PhotoGallery.vue'
@@ -240,7 +234,6 @@ const sections = computed(() => {
   if (!order.includes('gallery')) order.splice(order.includes('about') ? order.indexOf('about') + 1 : order.length, 0, 'gallery')
   return order.filter((k) => l.visibility?.[k] !== false)
 })
-const hero = computed(() => siteConfigStore.media.hero_banner ?? null)
 
 // Show the zones the owner has switched on; fall back to the defaults until they load
 const zoneList = computed(() => (siteConfigStore.zonesLoaded
