@@ -24,6 +24,10 @@
         <input id="email" v-model="email" type="email" class="input" autocomplete="username" required />
       </div>
       <div>
+        <label class="label" for="referral">Referral code (optional)</label>
+        <input id="referral" v-model="referral" type="text" class="input uppercase" autocomplete="off" autocapitalize="characters" maxlength="12" placeholder="From a friend who uses Sunny Sharks" />
+      </div>
+      <div>
         <label class="label" for="password">Password</label>
         <input id="password" v-model="password" type="password" class="input" autocomplete="new-password" minlength="8" required />
         <p class="mt-1 text-xs text-gray-500">At least 8 characters.</p>
@@ -42,7 +46,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { defaultRouteName, safeRedirect } from '@/utils/routes'
@@ -58,6 +62,15 @@ const password = ref('')
 const loading = ref(false)
 const error = ref('')
 const checkEmail = ref(false)
+const referral = ref('')
+
+const cleanCode = (v: string) => v.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 12)
+onMounted(() => {
+  const fromLink = typeof route.query.ref === 'string' ? cleanCode(route.query.ref) : ''
+  let saved = ''
+  try { saved = localStorage.getItem('ss_ref') ?? '' } catch { /* ignore */ }
+  referral.value = fromLink || saved
+})
 
 async function submit() {
   error.value = ''
@@ -66,7 +79,9 @@ async function submit() {
     const result = await authStore.signUp(email.value.trim(), password.value, {
       full_name: fullName.value.trim(),
       phone: phone.value.trim() || undefined,
+      referral_code: cleanCode(referral.value) || undefined,
     })
+    try { localStorage.removeItem('ss_ref') } catch { /* ignore */ }
     if (result.session) {
       const redirect = safeRedirect(route.query.redirect)
       await router.push(redirect ?? { name: defaultRouteName(authStore.userRole) })

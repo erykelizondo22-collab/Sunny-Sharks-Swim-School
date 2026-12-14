@@ -34,6 +34,7 @@ const ClientSwimmers = () => import('@/views/client/SwimmersView.vue')
 const ClientGroups = () => import('@/views/client/GroupsView.vue')
 const OwnerGroups = () => import('@/views/owner/GroupsView.vue')
 const ClientCredits = () => import('@/views/client/CreditsView.vue')
+const ClientRefer = () => import('@/views/client/ReferView.vue')
 const ClientProfile = () => import('@/views/client/ProfileView.vue')
 
 // Instructor views
@@ -60,6 +61,7 @@ const OwnerPayroll = () => import('@/views/owner/PayrollView.vue')
 const OwnerPayouts = () => import('@/views/owner/PayoutsView.vue')
 const OwnerClients = () => import('@/views/owner/ClientsView.vue')
 const OwnerWaivers = () => import('@/views/owner/WaiversView.vue')
+const OwnerReferrals = () => import('@/views/owner/ReferralsView.vue')
 const ClientWaiver = () => import('@/views/client/WaiverView.vue')
 const OwnerInstructors = () => import('@/views/owner/InstructorsView.vue')
 const OwnerPackages = () => import('@/views/owner/PackagesView.vue')
@@ -111,6 +113,7 @@ const routes = [
       { path: 'swimmers', component: ClientSwimmers, name: 'client-swimmers' },
       { path: 'waiver', component: ClientWaiver, name: 'client-waiver' },
       { path: 'credits', component: ClientCredits, name: 'client-credits' },
+      { path: 'refer', component: ClientRefer, name: 'client-refer' },
       { path: 'groups', component: ClientGroups, name: 'client-groups' },
       { path: 'profile', component: ClientProfile, name: 'client-profile' },
     ],
@@ -156,6 +159,7 @@ const routes = [
       { path: 'payouts', component: OwnerPayouts, name: 'owner-payouts' },
       { path: 'clients', component: OwnerClients, name: 'owner-clients' },
       { path: 'waivers', component: OwnerWaivers, name: 'owner-waivers' },
+      { path: 'referrals', component: OwnerReferrals, name: 'owner-referrals' },
       { path: 'instructors', component: OwnerInstructors, name: 'owner-instructors' },
       { path: 'packages', component: OwnerPackages, name: 'owner-packages' },
       { path: 'zones', component: OwnerZones, name: 'owner-zones' },
@@ -202,5 +206,11 @@ router.beforeEach(async (to, _from, next) => {
 
 // Each page sets its own title and description; reset them first so a page that sets none doesn't keep the last page's
 router.afterEach((to) => { resetPageMeta(to.path) })
+
+// A referral link (…/register?ref=CODE or any page with ?ref=) is remembered so the sign-up form can use it later.
+router.afterEach((to) => {
+  const ref = typeof to.query.ref === 'string' ? to.query.ref.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 12) : ''
+  if (ref) { try { localStorage.setItem('ss_ref', ref) } catch { /* private mode: the link still fills the field on /register */ } }
+})
 
 export default router

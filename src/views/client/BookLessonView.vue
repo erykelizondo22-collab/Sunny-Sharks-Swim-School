@@ -38,7 +38,7 @@
         <div>
           <label class="label" for="bk-cr">Use credits from</label>
           <select id="bk-cr" v-model="form.creditId" class="input" required>
-            <option v-for="c in usableCredits" :key="c.id" :value="c.id">{{ names[c.package_id] ?? c.package_id }} — {{ c.available }} available</option>
+            <option v-for="c in usableCredits" :key="c.id" :value="c.id">{{ names[c.package_id] ?? (c.package_id === 'referral_1' ? 'Free referral lesson' : c.package_id) }} — {{ c.available }} available</option>
           </select>
         </div>
         <div v-if="mode === 'once'">

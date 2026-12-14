@@ -22,12 +22,12 @@
       <ul class="space-y-4">
         <li v-for="c in credits" :key="c.id" class="card p-5" :class="c.remaining_lessons === 0 || isExpired(c) ? 'opacity-70' : ''">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <p class="font-semibold">{{ names[c.package_id] ?? c.package_id }}</p>
+            <p class="font-semibold">{{ c.metadata?.source === 'referral' ? 'Free referral lesson' : (names[c.package_id] ?? c.package_id) }}</p>
             <span v-if="isExpired(c)" class="badge-danger">Expired</span>
             <span v-else-if="c.remaining_lessons === 0" class="badge-warning">Used up</span>
             <span v-else class="badge-success">Active</span>
           </div>
-          <p class="text-sm text-gray-600 mt-1">Bought {{ fmtDate(c.purchased_at) }}<span v-if="c.expires_at"> · expires {{ fmtDate(c.expires_at) }}</span></p>
+          <p class="text-sm text-gray-600 mt-1">{{ c.metadata?.source === 'referral' ? 'Earned' : 'Bought' }} {{ fmtDate(c.purchased_at) }}<span v-if="c.expires_at"> · expires {{ fmtDate(c.expires_at) }}</span></p>
           <div class="mt-3 h-2 rounded-full bg-gray-100 overflow-hidden" role="progressbar" :aria-valuenow="c.total_lessons - c.remaining_lessons" aria-valuemin="0" :aria-valuemax="c.total_lessons">
             <div class="h-full bg-primary" :style="{ width: `${c.total_lessons ? ((c.total_lessons - c.remaining_lessons) / c.total_lessons) * 100 : 0}%` }"></div>
           </div>
@@ -35,6 +35,7 @@
         </li>
       </ul>
       <router-link v-if="totalRemaining > 0" to="/client/book" class="btn-outline mt-8 inline-flex">Book a lesson</router-link>
+      <p class="mt-6 text-sm text-gray-600">Know a family that wants swim lessons? <router-link to="/client/refer" class="text-primary hover:underline font-medium">Refer a friend and earn a free lesson</router-link>.</p>
     </div>
   </div>
 </template>

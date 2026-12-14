@@ -167,7 +167,7 @@ export async function getOwnerPayouts(start?: string, end?: string): Promise<Pay
 }
 
 // Auth Helpers
-export async function signUp(email: string, password: string, metadata: { full_name?: string; phone?: string }) {
+export async function signUp(email: string, password: string, metadata: { full_name?: string; phone?: string; referral_code?: string }) {
   const { data, error } = await supabase.auth.signUp({ email, password, options: { data: metadata } });
   if (error) throw error;
   return data;

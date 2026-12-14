@@ -63,7 +63,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function signUp(email: string, password: string, metadata: { full_name?: string; phone?: string }) {
+  async function signUp(email: string, password: string, metadata: { full_name?: string; phone?: string; referral_code?: string }) {
     loading.value = true
     try {
       const { data, error } = await supabase.auth.signUp({

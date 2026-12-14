@@ -29,6 +29,7 @@ export const CLIENT_NAV: NavSet = {
   more: [
     { to: '/client/groups', label: 'Group Lessons', icon: I.users },
     { to: '/client/credits', label: 'Lesson Credits', icon: I.shield },
+    { to: '/client/refer', label: 'Refer a Friend', icon: I.users },
     { to: '/client/profile', label: 'Profile', icon: I.user },
   ],
 }
@@ -59,6 +60,7 @@ export const OWNER_NAV: NavSet = {
     { to: '/owner/availability', label: 'Instructor Availability', icon: I.clock },
     { to: '/owner/instructors', label: 'Instructors', icon: I.user },
     { to: '/owner/waivers', label: 'Waivers & Fees', icon: I.shield },
+    { to: '/owner/referrals', label: 'Referrals', icon: I.users },
     { to: '/owner/pools', label: 'Pools & Hiring', icon: I.users },
     { to: '/owner/capacity', label: 'Hiring & Capacity', icon: I.chart },
     { to: '/owner/payroll', label: 'Payroll', icon: I.cash },
