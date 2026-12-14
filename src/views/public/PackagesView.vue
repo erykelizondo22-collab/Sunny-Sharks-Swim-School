@@ -114,7 +114,7 @@ async function handlePurchase(pkg: { id: string }) {
 }
 
 onMounted(() => {
-  setPageMeta({ title: 'Swim Lesson Packages and Prices | Sunny Sharks Swim School', description: 'Simple swim lesson prices: single lessons and bundles of private, one-on-one lessons at your own pool in South Florida. No contracts.' })
+  setPageMeta({ title: 'Swim Lesson Packages and Prices | Sunny Sharks Swim School', description: 'Simple swim lesson prices: single lessons and bundles of private, one-on-one lessons at your own pool in Central and South Florida. No contracts.' })
   loadPackages()
 })
 </script>

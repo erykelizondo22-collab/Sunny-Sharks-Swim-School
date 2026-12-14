@@ -61,7 +61,7 @@ export const DEFAULT_CONTENT: ContentConfig = {
     about_heading: 'Why families choose us',
     about_teaser: 'One-on-one lessons in a pool your child already knows, taught by certified instructors.',
     zones_heading: 'We Service Your Area',
-    zones_subtext: 'Currently serving South Florida with more zones coming soon.',
+    zones_subtext: 'Currently serving Central and South Florida with more zones coming soon.',
     zip_heading: 'Do we serve your neighborhood?',
     zip_button: 'Check',
     zip_served: 'Good news — we teach in {area}!',

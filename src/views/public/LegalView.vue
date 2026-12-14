@@ -4,7 +4,7 @@
     <article v-if="kind === 'privacy'" class="prose-legal space-y-4">
       <h1 class="text-3xl font-bold">Privacy Policy</h1>
       <p class="text-sm text-gray-500">Last updated December 12, 2026</p>
-      <p>{{ brand }} (“we”) provides in-home and travel swim lessons in South Florida. This policy explains what we collect through this website and app, why, and who sees it.</p>
+      <p>{{ brand }} (“we”) provides in-home and travel swim lessons in Central and South Florida. This policy explains what we collect through this website and app, why, and who sees it.</p>
       <h2>What we collect</h2>
       <ul>
         <li><b>Account details:</b> a parent or adult swimmer’s name, email, phone number and password (stored hashed by our sign-in provider).</li>
