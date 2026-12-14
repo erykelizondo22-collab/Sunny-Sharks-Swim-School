@@ -9,6 +9,56 @@
     <BufferSetting />
 
     <p v-if="error" class="text-red-600 mb-4" role="alert">{{ error }}</p>
+    <p v-if="removedNote" class="text-green-700 mb-4" role="status">{{ removedNote }}</p>
+
+    <!-- Invite by text message -->
+    <section class="card p-5 mb-4 border-primary/30">
+      <h2 class="font-semibold">Invite an instructor by text message</h2>
+      <p class="text-sm text-gray-600 mb-3">Enter their name and number, make a one-time link, and send it from your phone. They open it, choose their own email and password, and are in. The link works once and expires in 7 days.</p>
+      <form class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end" @submit.prevent="makeInvite">
+        <div><label class="label" for="iv-name">Their name</label><input id="iv-name" v-model="invite.name" class="input" required /></div>
+        <div><label class="label" for="iv-phone">Mobile number</label><input id="iv-phone" v-model="invite.phone" type="tel" class="input" placeholder="(754) 555-0123" /></div>
+        <div>
+          <label class="label" for="iv-level">Pay level</label>
+          <select id="iv-level" v-model="invite.payLevelId" class="input">
+            <option value="">Set it later</option>
+            <option v-for="l in levels" :key="l.id" :value="l.id">{{ l.name }} — ${{ (l.hourly_rate_cents / 100).toFixed(2) }}/hr, ${{ (l.travel_rate_cents / 100).toFixed(2) }}/hr driving</option>
+          </select>
+        </div>
+        <div>
+          <label class="label" for="iv-type">Worker type</label>
+          <select id="iv-type" v-model="invite.workerType" class="input">
+            <option value="employee">Employee</option>
+            <option value="contractor">Contractor</option>
+          </select>
+        </div>
+        <div class="sm:col-span-2 lg:col-span-4"><button class="btn-primary px-5 py-3" :disabled="inviting">{{ inviting ? 'Making link…' : 'Create invite link' }}</button></div>
+      </form>
+
+      <div v-if="madeInvite" class="mt-4 rounded-lg bg-primary-50 p-4" role="status">
+        <p class="font-medium">Link ready for {{ madeInvite.name }}</p>
+        <div class="flex gap-2 mt-2">
+          <input :value="madeInvite.url" readonly class="input flex-1 text-sm" aria-label="Invite link" @focus="($event.target as HTMLInputElement).select()" />
+          <button type="button" class="btn-outline px-4" @click="copyInvite">Copy</button>
+        </div>
+        <div class="flex flex-wrap gap-2 mt-3">
+          <a :href="madeInvite.smsHref" class="btn-primary px-4 py-2 text-sm">Text it</a>
+          <button v-if="canShare" type="button" class="btn-outline px-4 py-2 text-sm" @click="shareInvite">Share…</button>
+        </div>
+        <p class="text-xs text-gray-600 mt-2">“Text it” opens your Messages app with the link filled in. You can edit the message before sending. The link is shown only now, so copy it or send it before you leave this page. If you lose it, make a new one.</p>
+        <p v-if="inviteNote" class="text-sm text-green-700 mt-1">{{ inviteNote }}</p>
+      </div>
+
+      <div v-if="pendingInvites.length" class="mt-5 border-t border-gray-100 pt-4">
+        <h3 class="text-sm font-medium mb-2">Waiting to be used</h3>
+        <ul class="divide-y divide-gray-100 text-sm">
+          <li v-for="i in pendingInvites" :key="i.id" class="flex flex-wrap items-center justify-between gap-2 py-2">
+            <span><span class="font-medium">{{ i.full_name }}</span><span v-if="i.phone" class="text-gray-500"> · {{ i.phone }}</span> <span class="text-gray-500">· expires {{ fmtDate(i.expires_at) }}</span></span>
+            <button type="button" class="btn-ghost px-3 py-1 text-sm" @click="revokeInvite(i)">Cancel link</button>
+          </li>
+        </ul>
+      </div>
+    </section>
 
     <!-- Add an instructor -->
     <div class="grid lg:grid-cols-2 gap-4 mb-8">
@@ -41,15 +91,16 @@
     <p v-else-if="!rows.length" class="text-gray-600">No instructors yet.</p>
 
     <div class="space-y-6">
-      <section v-for="r in rows" :key="r.id" class="card p-6">
+      <section v-for="r in rows" :key="r.id" class="card p-6" :class="r.is_active ? '' : 'opacity-75 border-red-200'">
         <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
           <div>
-            <h2 class="font-semibold text-lg">{{ r.name || 'Unnamed' }}</h2>
+            <h2 class="font-semibold text-lg">{{ r.name || 'Unnamed' }} <span v-if="!r.is_active" class="badge bg-red-100 text-red-700 align-middle ml-2">Removed</span></h2>
             <p class="text-sm text-gray-500">{{ r.email }}<span v-if="r.phone"> · {{ r.phone }}</span></p>
           </div>
-          <div class="flex gap-4 text-sm">
-            <label class="flex items-center gap-2"><input v-model="r.is_active" type="checkbox" class="w-4 h-4" /> Active</label>
-            <label class="flex items-center gap-2"><input v-model="r.show_on_site" type="checkbox" class="w-4 h-4" /> Show on public site</label>
+          <div class="flex flex-wrap items-center gap-4 text-sm">
+            <label v-if="r.is_active" class="flex items-center gap-2"><input v-model="r.show_on_site" type="checkbox" class="w-4 h-4" /> Show on public site</label>
+            <button v-if="r.is_active" type="button" class="rounded-lg border border-red-300 px-4 py-2 font-medium text-red-700 hover:bg-red-50" :disabled="busy === r.id" @click="removeInstructor(r)">Remove instructor…</button>
+            <button v-else type="button" class="btn-outline px-4 py-2" :disabled="busy === r.id" @click="reinstate(r)">Reinstate</button>
           </div>
         </div>
 
@@ -172,6 +223,8 @@ import { useSiteConfigStore } from '@/stores/siteConfig'
 import { ownerManageUser } from '@/utils/supabase'
 import { AGE_LABEL, type AgeGroup } from '@/utils/rules'
 import { label, daysUntil, fmtDate } from '@/utils/format'
+import { instructorInvite } from '@/utils/supabase'
+import { SITE_URL } from '@/utils/pageMeta'
 
 const store = useSiteConfigStore()
 const auth = useAuthStore()
@@ -197,6 +250,79 @@ const adding = ref<'' | 'new' | 'existing'>('')
 const createdNote = ref('')
 const fresh = reactive({ name: '', email: '', phone: '', password: '', hourly: 35, mileage: 0.65 })
 const photoBusy = ref('')
+const removedNote = ref('')
+
+// ---- Text-a-link invites ----
+const invite = reactive({ name: '', phone: '', payLevelId: '', workerType: 'employee' })
+const inviting = ref(false)
+const inviteNote = ref('')
+const madeInvite = ref<{ name: string; url: string; smsHref: string; message: string } | null>(null)
+const pendingInvites = ref<{ id: string; full_name: string; phone: string | null; expires_at: string }[]>([])
+const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+
+async function loadInvites() {
+  const { data } = await supabase.from('instructor_invites').select('id, full_name, phone, expires_at')
+    .is('accepted_at', null).is('revoked_at', null).gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false })
+  pendingInvites.value = data ?? []
+}
+
+async function makeInvite() {
+  error.value = ''; inviteNote.value = ''; madeInvite.value = null
+  inviting.value = true
+  try {
+    const res = await instructorInvite<{ token: string }>({
+      action: 'create', fullName: invite.name, phone: invite.phone, payLevelId: invite.payLevelId || undefined, workerType: invite.workerType,
+    })
+    const url = `${SITE_URL}/join/${res.token}`
+    const first = invite.name.trim().split(/\s+/)[0] || 'there'
+    const message = `Hi ${first}, it's Sunny Sharks Swim School. Set up your instructor account here: ${url} (the link works once and expires in 7 days)`
+    const digits = invite.phone.replace(/[^0-9+]/g, '')
+    madeInvite.value = { name: invite.name.trim(), url, message, smsHref: `sms:${digits}?&body=${encodeURIComponent(message)}` }
+    Object.assign(invite, { name: '', phone: '', payLevelId: '', workerType: 'employee' })
+    await loadInvites()
+  } catch (e: any) {
+    error.value = e?.message ?? 'Could not make the link'
+  } finally {
+    inviting.value = false
+  }
+}
+
+async function copyInvite() {
+  if (!madeInvite.value) return
+  try { await navigator.clipboard.writeText(madeInvite.value.message); inviteNote.value = 'Message with the link copied.' }
+  catch { inviteNote.value = 'Could not copy automatically. Select the link above and copy it.' }
+}
+async function shareInvite() {
+  if (!madeInvite.value) return
+  try { await navigator.share({ title: 'Sunny Sharks Swim School', text: madeInvite.value.message }) } catch { /* cancelled */ }
+}
+async function revokeInvite(i: { id: string }) {
+  error.value = ''
+  const { error: err } = await supabase.from('instructor_invites').update({ revoked_at: new Date().toISOString() }).eq('id', i.id)
+  if (err) { error.value = err.message; return }
+  await loadInvites()
+}
+
+// ---- Remove / reinstate ----
+async function removeInstructor(r: Row) {
+  const who = r.name || r.email
+  if (!window.confirm(`Remove ${who}?\n\nThey are signed out right away and can no longer log in or see any data. Their upcoming lessons become unassigned so you can give them to someone else, and their packages are released. Pay and past lessons stay on record.\n\nYou can reinstate them later.`)) return
+  error.value = ''; removedNote.value = ''; busy.value = r.id
+  const { data, error: err } = await supabase.rpc('owner_remove_instructor', { p_id: r.id })
+  busy.value = ''
+  if (err) { error.value = err.message; return }
+  const n = Number((data as any)?.lessons_unassigned ?? 0)
+  removedNote.value = `${who} was removed and signed out.` + (n ? ` ${n} upcoming lesson${n === 1 ? ' is' : 's are'} now unassigned. Assign ${n === 1 ? 'it' : 'them'} from Lessons or Routes.` : '')
+  await load()
+}
+async function reinstate(r: Row) {
+  error.value = ''; removedNote.value = ''; busy.value = r.id
+  const { error: err } = await supabase.rpc('owner_reinstate_instructor', { p_id: r.id })
+  busy.value = ''
+  if (err) { error.value = err.message; return }
+  removedNote.value = `${r.name || r.email} can sign in again with their old password.`
+  await load()
+}
 
 const DAYS = [
   { n: 1, short: 'Mon' }, { n: 2, short: 'Tue' }, { n: 3, short: 'Wed' }, { n: 4, short: 'Thu' }, { n: 5, short: 'Fri' }, { n: 6, short: 'Sat' }, { n: 0, short: 'Sun' },
@@ -240,6 +366,7 @@ async function load() {
     hourly: p.hourly_rate_cents / 100, travel: (p.travel_rate_cents ?? p.hourly_rate_cents) / 100, mileage: (p.mileage_rate_cents_per_mile ?? 0) / 100,
     is_active: p.is_active, show_on_site: !!p.show_on_site, photo_path: p.photo_path ?? null,
   }))
+  rows.value.sort((a, b) => Number(b.is_active) - Number(a.is_active))
   const grouped: Record<string, any[]> = {}
   for (const c of cs ?? []) (grouped[c.instructor_id] ??= []).push(c)
   creds.value = grouped
@@ -282,8 +409,7 @@ async function save(r: Row) {
     hourly_rate_cents: Math.max(0, Math.round((r.hourly || 0) * 100)),
     travel_rate_cents: Math.max(0, Math.round((r.travel || 0) * 100)) || null,
     mileage_rate_cents_per_mile: Math.max(0, Math.round((r.mileage || 0) * 100)),
-    is_active: r.is_active,
-    show_on_site: r.show_on_site,
+    show_on_site: r.is_active ? r.show_on_site : false,
   }).eq('id', r.id)
   busy.value = ''
   if (err) { error.value = err.message; return }
@@ -365,5 +491,5 @@ const credText = (d: string) => {
 }
 const credClass = (d: string) => (daysUntil(d) < 0 ? 'text-red-600 font-medium' : daysUntil(d) <= 30 ? 'text-yellow-700 font-medium' : 'text-gray-600')
 
-onMounted(load)
+onMounted(() => { load(); loadInvites() })
 </script>

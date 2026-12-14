@@ -16,6 +16,7 @@ const CheckoutCancel = () => import('@/views/public/CheckoutCancelView.vue')
 // Auth routes
 const Login = () => import('@/views/auth/LoginView.vue')
 const Register = () => import('@/views/auth/RegisterView.vue')
+const Join = () => import('@/views/auth/JoinView.vue')
 const ForgotPassword = () => import('@/views/auth/ForgotPasswordView.vue')
 const ResetPassword = () => import('@/views/auth/ResetPasswordView.vue')
 
@@ -94,6 +95,8 @@ const routes = [
     children: [
       { path: 'login', component: Login, name: 'login', meta: { guest: true } },
       { path: 'register', component: Register, name: 'register', meta: { guest: true } },
+      // Instructor invite link texted by the owner. Not a guest route so it also works while someone is signed in.
+      { path: 'join/:token', component: Join, name: 'join' },
       { path: 'forgot-password', component: ForgotPassword, name: 'forgot-password', meta: { guest: true } },
       // Not a guest route: the recovery link signs the user in temporarily
       { path: 'reset-password', component: ResetPassword, name: 'reset-password' },

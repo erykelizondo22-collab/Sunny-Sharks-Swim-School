@@ -20,9 +20,16 @@ export async function getAuthContext(req: Request): Promise<AuthContext | null> 
     .eq('id', user.id)
     .maybeSingle();
   
+  const role: UserRole = profile?.role ?? 'client';
+  // A removed (deactivated) instructor is treated as signed out, even while an old login token is still valid.
+  if (role === 'instructor') {
+    const { data: active } = await supabase.rpc('is_instructor');
+    if (!active) return null;
+  }
+
   return {
     userId: user.id,
-    role: profile?.role ?? 'client',
+    role,
     email: user.email ?? '',
   };
 }

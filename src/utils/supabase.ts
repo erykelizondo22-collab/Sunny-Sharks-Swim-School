@@ -150,6 +150,11 @@ export async function ownerManageUser(body: Record<string, unknown>): Promise<an
   return callFunction('owner-manage-user', { method: 'POST', body: JSON.stringify(body) });
 }
 
+/** Text-a-link instructor invites: owner "create"; public "lookup" and "accept" (used by the /join page). */
+export async function instructorInvite<T = any>(body: Record<string, unknown>): Promise<T> {
+  return callFunction<T>('instructor-invite', { method: 'POST', body: JSON.stringify(body) });
+}
+
 /** Owner-only: real driving times between addresses via Google Maps (key is a server-side secret). */
 export async function ownerRouteMatrix(points: { id: string; address: string }[]): Promise<{ legs: { from: string; to: string; minutes: number; miles: number }[]; missing: number }> {
   return callFunction('owner-route-matrix', { method: 'POST', body: JSON.stringify({ points }) });
