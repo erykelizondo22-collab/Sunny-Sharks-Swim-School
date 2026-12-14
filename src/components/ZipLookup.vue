@@ -7,7 +7,7 @@
       <button class="btn-primary btn-pill px-6 py-2.5 shrink-0" :disabled="checking">{{ checking ? 'Checking…' : content.home.zip_button }}</button>
     </form>
 
-    <div id="zip-result" class="mt-4 min-h-[1.5rem]" aria-live="polite">
+    <div id="zip-result" class="mt-3" aria-live="polite">
       <p v-if="state === 'invalid'" class="text-yellow-800">Please enter a 5-digit ZIP code.</p>
       <p v-else-if="state === 'error'" class="text-red-700">We couldn’t check that right now. Please try again in a moment, or contact us.</p>
 

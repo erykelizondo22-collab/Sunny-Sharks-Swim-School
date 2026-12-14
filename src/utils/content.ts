@@ -104,7 +104,7 @@ export const DEFAULT_CONTENT: ContentConfig = {
     links: [{ label: 'Packages', url: '/packages' }, { label: 'About Us', url: '/about' }, { label: 'Contact', url: '/contact' }],
   },
   site: { title: '', description: '' },
-  nav: { links: [{ label: 'Packages', url: '/packages' }, { label: 'About', url: '/about' }, { label: 'Contact', url: '/contact' }], cta_text: 'Get Started', login_text: 'Log in', logo_height: 36, show_name_with_logo: true },
+  nav: { links: [{ label: 'Packages', url: '/packages' }, { label: 'About', url: '/about' }, { label: 'Contact', url: '/contact' }], cta_text: 'Get Started', login_text: 'Log in', logo_height: 44, show_name_with_logo: true },
   contact: {
     heading: 'Contact us',
     intro: 'Questions, custom packages, or want to check that we serve your neighborhood? Reach out.',
