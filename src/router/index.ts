@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { defaultRouteName } from '@/utils/routes'
+import { resetPageMeta } from '@/utils/pageMeta'
 
 // Public routes
 const Home = () => import('@/views/public/HomeView.vue')
@@ -77,6 +78,7 @@ const routes = [
       { path: 'contact', component: Contact, name: 'contact' },
       { path: 'privacy', component: Legal, name: 'privacy' },
       { path: 'terms', component: Legal, name: 'terms' },
+      { path: 'swim-lessons/:zone', component: () => import('@/views/public/ZoneView.vue'), name: 'zone' },
       { path: 'p/:slug', component: CustomPage, name: 'custom-page' },
       { path: 'checkout/success', component: CheckoutSuccess, name: 'checkout-success' },
       { path: 'checkout/cancel', component: CheckoutCancel, name: 'checkout-cancel' },
@@ -197,5 +199,8 @@ router.beforeEach(async (to, _from, next) => {
 
   next()
 })
+
+// Each page sets its own title and description; reset them first so a page that sets none doesn't keep the last page's
+router.afterEach((to) => { resetPageMeta(to.path) })
 
 export default router

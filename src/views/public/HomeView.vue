@@ -34,6 +34,13 @@
                 <router-link to="/packages" class="btn-accent btn-pill px-7 py-3.5 text-base">{{ c.home.cta_primary_text }}</router-link>
                 <router-link to="/contact" class="font-medium text-text underline decoration-primary-300 decoration-2 underline-offset-4 hover:decoration-primary-600">{{ c.home.cta_secondary_text }}</router-link>
               </div>
+
+              <ul class="mt-9 grid sm:grid-cols-3 gap-x-6 gap-y-3 max-w-xl text-sm text-text/80">
+                <li v-for="t in trust" :key="t" class="flex items-start gap-2">
+                  <svg class="w-5 h-5 mt-px text-primary-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                  <span>{{ t }}</span>
+                </li>
+              </ul>
             </div>
 
             <div class="relative mx-auto w-full max-w-md lg:max-w-none">
@@ -60,7 +67,7 @@
         <section class="bg-white pt-6 pb-4">
           <div class="container-app flex flex-wrap items-center justify-center gap-x-2 gap-y-2">
             <span class="text-sm text-text/60 mr-2">{{ c.home.zones_heading }}</span>
-            <span v-for="zone in zoneList" :key="zone.id" class="rounded-full bg-primary-50 text-primary-800 text-sm font-medium px-3.5 py-1.5">{{ zone.name }}</span>
+            <router-link v-for="zone in zoneList" :key="zone.id" :to="`/swim-lessons/${zone.id.replace(/_/g, '-')}`" class="rounded-full bg-primary-50 text-primary-800 text-sm font-medium px-3.5 py-1.5 hover:bg-primary-100 transition-colors">{{ zone.name }}</router-link>
           </div>
         </section>
 
@@ -196,9 +203,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, watchEffect } from 'vue'
 import { useSiteConfigStore } from '@/stores/siteConfig'
-import { money } from '@/utils/format'
+import { dollars } from '@/utils/format'
+import { LESSON_STEPS as steps } from '@/utils/steps'
+import { setPageMeta, setJsonLd } from '@/utils/pageMeta'
 import SmartLink from '@/components/SmartLink.vue'
 import InstructorGrid from '@/components/InstructorGrid.vue'
 import BlockRenderer from '@/components/BlockRenderer.vue'
@@ -217,14 +226,8 @@ const singlePrice = computed(() => siteConfigStore.packages.find((p) => p.lesson
 const saving = (p: { lessons: number; price_cents: number }) =>
   p.lessons > 1 && singlePrice.value > 0 ? Math.max(0, singlePrice.value * p.lessons - p.price_cents) : 0
 
-// Whole dollars when there are no cents ($75), otherwise the usual two decimals
-const dollars = (cents: number) => (cents % 100 === 0 ? `$${(cents / 100).toLocaleString('en-US')}` : money(cents))
-
-const steps = [
-  { title: 'Pick a package', body: 'Start with a single lesson or a bundle of lessons. No contracts.' },
-  { title: 'Choose your times', body: 'Tell us the pool, the days and the swimmers. Reschedule any time from your parent portal.' },
-  { title: 'Swim at home', body: 'Your instructor comes to your pool and posts notes after every lesson.' },
-]
+// Plain facts about how the school works; each one is true of the booking system
+const trust = ['Private, one-on-one lessons', 'At your pool, on your schedule', 'Lesson notes after every class']
 
 const DEFAULT_SECTIONS = ['hero', 'packages', 'about', 'instructors', 'testimonials', 'faq', 'custom', 'cta']
 // Section order and visibility come from the owner's layout settings.
@@ -254,7 +257,15 @@ const zones = [
   { id: 'weston', name: 'Weston' },
 ]
 
+// Questions and answers as structured data, so search engines can show them
+watchEffect(() => {
+  const faq = c.value.faq
+  if (!faq.length) return
+  setJsonLd('faq', { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.question, acceptedAnswer: { '@type': 'Answer', text: f.answer } })) })
+})
+
 onMounted(() => {
+  setPageMeta({ path: '/' })
   siteConfigStore.fetchConfig().catch(() => {})
   siteConfigStore.fetchInstructors().catch(() => {})
   siteConfigStore.fetchZones().catch(() => {})

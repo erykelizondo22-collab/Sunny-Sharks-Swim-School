@@ -77,3 +77,7 @@ export const CREDENTIAL_TYPES = ['cpr', 'first_aid', 'aed', 'wsi', 'lifeguard'] 
 export function daysUntil(date: string): number {
   return Math.round((new Date(`${date}T12:00:00Z`).getTime() - new Date(`${todayET()}T12:00:00Z`).getTime()) / 86400000)
 }
+
+/** Whole dollars when there are no cents ($75), otherwise the usual two decimals. */
+export const dollars = (cents: number): string =>
+  cents % 100 === 0 ? `$${(cents / 100).toLocaleString('en-US')}` : money(cents)

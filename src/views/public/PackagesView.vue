@@ -63,6 +63,7 @@ import PackageCard from '@/components/PackageCard.vue'
 import { getPackages, createCheckout } from '@/utils/supabase'
 import { useAuthStore } from '@/stores/auth'
 import { useSiteConfigStore } from '@/stores/siteConfig'
+import { setPageMeta } from '@/utils/pageMeta'
 
 const packages = ref<any[]>([])
 const loading = ref(true)
@@ -112,5 +113,8 @@ async function handlePurchase(pkg: { id: string }) {
   }
 }
 
-onMounted(loadPackages)
+onMounted(() => {
+  setPageMeta({ title: 'Swim Lesson Packages and Prices | Sunny Sharks Swim School', description: 'Simple swim lesson prices: single lessons and bundles of private, one-on-one lessons at your own pool in South Florida. No contracts.' })
+  loadPackages()
+})
 </script>

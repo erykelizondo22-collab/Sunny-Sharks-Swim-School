@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /client/
+Disallow: /instructor/
+Disallow: /owner/
+Disallow: /login
+Disallow: /register
+
+Sitemap: https://sunnysharks.com/sitemap.xml

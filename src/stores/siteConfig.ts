@@ -81,9 +81,9 @@ export const useSiteConfigStore = defineStore('siteConfig', () => {
   function applyHead() {
     if (typeof document === 'undefined') return
     const title = content.value.site.title || config.value?.branding?.brand_name
-    if (title) document.title = title
+    if (title && !document.documentElement.dataset.pageTitle) document.title = title
     const desc = content.value.site.description
-    if (desc) {
+    if (desc && !document.documentElement.dataset.pageDesc) {
       let m = document.querySelector('meta[name="description"]') as HTMLMetaElement | null
       if (!m) { m = document.createElement('meta'); m.name = 'description'; document.head.appendChild(m) }
       m.content = desc

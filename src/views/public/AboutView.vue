@@ -66,6 +66,7 @@ import { computed, onMounted } from 'vue'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { paragraphs } from '@/utils/content'
 import InstructorGrid from '@/components/InstructorGrid.vue'
+import { setPageMeta } from '@/utils/pageMeta'
 
 const siteConfigStore = useSiteConfigStore()
 const c = computed(() => siteConfigStore.content)
@@ -75,6 +76,7 @@ const policies = computed<any>(() => siteConfigStore.config?.policies)
 const photo = computed(() => siteConfigStore.media.about_photo ?? null)
 
 onMounted(() => {
+  setPageMeta({ title: `About | ${branding.value?.brand_name || 'Sunny Sharks Swim School'}`, description: 'How Sunny Sharks private swim lessons work: one-on-one instruction at your own pool, lesson notes after every class and flexible scheduling.' })
   siteConfigStore.fetchConfig().catch(() => {})
   siteConfigStore.fetchInstructors().catch(() => {})
 })

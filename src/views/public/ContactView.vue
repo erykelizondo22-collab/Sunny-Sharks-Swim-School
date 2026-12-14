@@ -34,10 +34,14 @@ import { useSiteConfigStore } from '@/stores/siteConfig'
 import { paragraphs } from '@/utils/content'
 import ZipLookup from '@/components/ZipLookup.vue'
 import SmartLink from '@/components/SmartLink.vue'
+import { setPageMeta } from '@/utils/pageMeta'
 
 const siteConfigStore = useSiteConfigStore()
 const branding = computed(() => siteConfigStore.branding)
 const c = computed(() => siteConfigStore.content)
 
-onMounted(() => { siteConfigStore.fetchConfig().catch(() => {}) })
+onMounted(() => {
+  siteConfigStore.fetchConfig().catch(() => {})
+  setPageMeta({ title: `Contact | ${branding.value?.brand_name || 'Sunny Sharks Swim School'}`, description: 'Questions about private swim lessons, custom packages or whether we serve your neighborhood? Get in touch with Sunny Sharks Swim School.' })
+})
 </script>

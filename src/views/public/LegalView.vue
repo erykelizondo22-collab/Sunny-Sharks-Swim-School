@@ -58,10 +58,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import { watchEffect } from 'vue'
 import { useSiteConfigStore } from '@/stores/siteConfig'
+import { setPageMeta } from '@/utils/pageMeta'
 const route = useRoute()
 const site: any = useSiteConfigStore()
 const kind = computed(() => (route.name === 'privacy' ? 'privacy' : 'terms'))
+watchEffect(() => setPageMeta({ title: `${kind.value === 'privacy' ? 'Privacy Policy' : 'Terms of Service'} | Sunny Sharks Swim School` }))
 const brand = computed(() => site.branding?.brand_name || 'Sunny Sharks Swim School')
 const pol = computed<any>(() => site.config?.policies ?? {})
 const cutoffHours = computed(() => Math.max(24, Number(pol.value.reschedule_cutoff_hours ?? 24)))
