@@ -13,6 +13,7 @@ export interface PublicInstructor {
   bio: string | null
   specialties: string[] | null
   photo_path: string | null
+  fully_booked?: boolean
 }
 
 export const useSiteConfigStore = defineStore('siteConfig', () => {

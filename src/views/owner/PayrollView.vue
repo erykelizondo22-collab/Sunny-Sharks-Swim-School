@@ -354,7 +354,7 @@ async function loadAll() {
   loading.value = true; error.value = ''
   try {
     const [ip, lg, ad, pm, st] = await Promise.all([
-      supabase.from('instructor_profiles').select('id, worker_type, zelle_contact, is_active, profiles(full_name)').order('hire_date'),
+      supabase.from('instructor_profiles').select('id, worker_type, zelle_contact, is_active, profiles(full_name, role)').order('hire_date'),
       supabase.from('lesson_logs').select('id, instructor_id, status, started_at, created_at, duration_minutes, paid_gap_minutes, instructor_pay_cents, mileage_pay_cents, swimmer:swimmers(nickname)').is('payment_id', null).order('started_at'),
       supabase.from('payroll_adjustments').select('*').is('payment_id', null).order('effective_date'),
       supabase.from('payroll_payments').select('*').order('paid_at', { ascending: false }).limit(1000),
@@ -362,7 +362,7 @@ async function loadAll() {
     ])
     const err = ip.error ?? lg.error ?? ad.error ?? pm.error ?? st.error
     if (err) throw err
-    instructors.value = (ip.data ?? []).map((i: any) => ({ id: i.id, name: i.profiles?.full_name ?? 'Unnamed', worker_type: i.worker_type ?? 'contractor', zelle_contact: i.zelle_contact ?? '', is_active: i.is_active }))
+    instructors.value = (ip.data ?? []).filter((i: any) => i.profiles?.role !== 'owner').map((i: any) => ({ id: i.id, name: i.profiles?.full_name ?? 'Unnamed', worker_type: i.worker_type ?? 'contractor', zelle_contact: i.zelle_contact ?? '', is_active: i.is_active }))
     logs.value = (lg.data ?? []).map((l: any) => ({ ...l, pay_text: toText(l.instructor_pay_cents ?? 0), mile_text: toText(l.mileage_pay_cents ?? 0) }))
     allAdjustments.value = ad.data ?? []
     payments.value = pm.data ?? []

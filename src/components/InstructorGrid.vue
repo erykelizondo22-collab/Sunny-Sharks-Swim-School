@@ -7,6 +7,7 @@
       </div>
       <h3 class="font-heading text-xl font-bold">{{ i.full_name }}</h3>
       <p v-if="i.public_title" class="text-sm text-primary font-medium">{{ i.public_title }}</p>
+      <p v-if="i.fully_booked" class="mt-2"><span class="badge bg-accent-100 text-accent-800">Fully booked</span></p>
       <p v-if="i.bio" class="text-gray-600 mt-3 text-sm whitespace-pre-line">{{ i.bio }}</p>
       <div v-if="i.specialties?.length" class="flex flex-wrap gap-2 justify-center mt-4">
         <span v-for="s in i.specialties" :key="s" class="badge-primary">{{ s }}</span>

@@ -100,6 +100,7 @@
           </div>
           <div class="flex flex-wrap items-center gap-4 text-sm">
             <label v-if="r.is_active" class="flex items-center gap-2"><input v-model="r.show_on_site" type="checkbox" class="w-4 h-4" /> Show on public site</label>
+            <label v-if="r.is_active" class="flex items-center gap-2" title="Nobody can assign them a lesson, and the site shows “Fully booked”"><input v-model="r.fully_booked" type="checkbox" class="w-4 h-4" /> Fully booked (no new lessons)</label>
             <button v-if="r.is_active" type="button" class="rounded-lg border border-red-300 px-4 py-2 font-medium text-red-700 hover:bg-red-50" :disabled="busy === r.id" @click="removeInstructor(r)">Remove instructor…</button>
             <button v-else type="button" class="btn-outline px-4 py-2" :disabled="busy === r.id" @click="reinstate(r)">Reinstate</button>
           </div>
@@ -155,16 +156,16 @@
 
           <div class="space-y-4">
             <div class="grid grid-cols-2 gap-3">
-              <div>
+              <div v-if="!r.is_owner">
                 <label class="label" :for="`pl-${r.id}`">Pay level</label>
                 <select :id="`pl-${r.id}`" v-model="r.pay_level_id" class="input" @change="pickLevel(r)">
                   <option value="">Custom rate</option>
                   <option v-for="l in levels" :key="l.id" :value="l.id">{{ l.name }} — ${{ (l.hourly_rate_cents / 100).toFixed(2) }}/hr, driving ${{ (l.travel_rate_cents / 100).toFixed(2) }}</option>
                 </select>
               </div>
-              <div><label class="label" :for="`hr-${r.id}`">Hourly pay ($) — all working time</label><input :id="`hr-${r.id}`" v-model.number="r.hourly" type="number" min="0" step="0.5" class="input" :readonly="!!r.pay_level_id" /></div>
-              <div><label class="label" :for="`tr-${r.id}`">Driving &amp; waiting pay ($/hr)</label><input :id="`tr-${r.id}`" v-model.number="r.travel" type="number" min="0" step="0.5" class="input" :readonly="!!r.pay_level_id" /></div>
-              <div><label class="label" :for="`mr-${r.id}`">Mileage ($/mile, optional extra)</label><input :id="`mr-${r.id}`" v-model.number="r.mileage" type="number" min="0" step="0.01" class="input" /></div>
+              <div v-if="!r.is_owner"><label class="label" :for="`hr-${r.id}`">Hourly pay ($) — all working time</label><input :id="`hr-${r.id}`" v-model.number="r.hourly" type="number" min="0" step="0.5" class="input" :readonly="!!r.pay_level_id" /></div>
+              <div v-if="!r.is_owner"><label class="label" :for="`tr-${r.id}`">Driving &amp; waiting pay ($/hr)</label><input :id="`tr-${r.id}`" v-model.number="r.travel" type="number" min="0" step="0.5" class="input" :readonly="!!r.pay_level_id" /></div>
+              <div v-if="!r.is_owner"><label class="label" :for="`mr-${r.id}`">Mileage ($/mile, optional extra)</label><input :id="`mr-${r.id}`" v-model.number="r.mileage" type="number" min="0" step="0.01" class="input" /></div>
               <div><label class="label" :for="`md-${r.id}`">Max lessons / day</label><input :id="`md-${r.id}`" v-model.number="r.max_daily_lessons" type="number" min="1" class="input" /></div>
               <div>
                 <label class="label" :for="`ag-${r.id}`">Age group</label>
@@ -175,7 +176,8 @@
               <template v-if="r.age_group === 'under_16'">Under 16: the planner limits them to 3 teaching hours a day, nothing ending after 7 PM, and a 30-minute break after 4 hours (Florida child labor law). Also check weekly hours and school-day rules.</template>
               <template v-else>16–17: up to 8 hours a day; the 30-minute break applies on days of 8+ hours. If they’re in school, set their weekly hours to start after school ends: minors generally can’t work during school hours.</template>
             </p>
-            <div class="grid grid-cols-2 gap-3">
+            <p v-if="r.is_owner" class="text-sm text-gray-600 bg-gray-50 rounded p-3">You’re paid from the business account, so there’s no pay setup or payroll for you.</p>
+            <div v-else class="grid grid-cols-2 gap-3">
               <div>
                 <label class="label" :for="`wt-${r.id}`">Paid as</label>
                 <select :id="`wt-${r.id}`" v-model="r.worker_type" class="input"><option value="employee">Employee (W-2)</option><option v-if="r.worker_type === 'contractor'" value="contractor">Independent contractor (1099, old)</option></select>
@@ -304,7 +306,7 @@ async function rejectDraft(r: Row) {
 
 interface Row {
   id: string; name: string; email: string; originalEmail: string; phone: string; worker_type: string; pay_level_id: string; zelle_contact: string; tax_override: string; bio: string; public_title: string; specialties_text: string
-  hours: Record<number, { start: string; end: string }[]>; max_daily_lessons: number; age_group: AgeGroup; hourly: number; travel: number; mileage: number
+  hours: Record<number, { start: string; end: string }[]>; max_daily_lessons: number; age_group: AgeGroup; hourly: number; travel: number; mileage: number; is_owner: boolean; fully_booked: boolean
   is_active: boolean; show_on_site: boolean; photo_path: string | null
 }
 const rows = ref<Row[]>([])
@@ -424,7 +426,7 @@ function copyMonday(r: Row) {
 
 async function load() {
   const [{ data, error: err }, { data: cs }, { data: av }, { data: lv }] = await Promise.all([
-    supabase.from('instructor_profiles').select('*, profiles(full_name, email, phone)').order('hire_date'),
+    supabase.from('instructor_profiles').select('*, profiles(full_name, email, phone, role)').order('hire_date'),
     supabase.from('instructor_credentials').select('*').order('expiry_date'),
     supabase.from('instructor_availability').select('instructor_id, weekday, start_time, end_time').order('start_time'),
     supabase.from('pay_levels').select('id, name, hourly_rate_cents, travel_rate_cents').order('sort_order').order('hourly_rate_cents'),
@@ -438,7 +440,7 @@ async function load() {
     bio: p.bio ?? '', public_title: p.public_title ?? '', specialties_text: (p.specialties ?? []).join(', '),
     hours: hoursFor(p.id, av ?? []), max_daily_lessons: p.max_daily_lessons, age_group: (p.age_group ?? 'adult') as AgeGroup,
     hourly: p.hourly_rate_cents / 100, travel: (p.travel_rate_cents ?? p.hourly_rate_cents) / 100, mileage: (p.mileage_rate_cents_per_mile ?? 0) / 100,
-    is_active: p.is_active, show_on_site: !!p.show_on_site, photo_path: p.photo_path ?? null,
+    is_owner: p.profiles?.role === 'owner', fully_booked: p.taking_lessons === false, is_active: p.is_active, show_on_site: !!p.show_on_site, photo_path: p.photo_path ?? null,
   }))
   rows.value.sort((a, b) => Number(b.is_active) - Number(a.is_active))
   const grouped: Record<string, any[]> = {}
@@ -471,18 +473,19 @@ async function save(r: Row) {
   const { error: hErr } = await supabase.rpc('set_instructor_hours', { p_instructor: r.id, p_windows: windows })
   if (hErr) { busy.value = ''; error.value = hErr.message; return }
   const { error: err } = await supabase.from('instructor_profiles').update({
-    worker_type: r.worker_type,
-    zelle_contact: r.zelle_contact.trim() || null,
-    income_tax_override_pct: tax,
+    ...(r.is_owner ? {} : { worker_type: r.worker_type, zelle_contact: r.zelle_contact.trim() || null, income_tax_override_pct: tax }),
+    taking_lessons: !r.fully_booked,
     bio: r.bio.trim() || null,
     public_title: r.public_title.trim() || null,
     specialties: r.specialties_text.split(',').map((s) => s.trim()).filter(Boolean),
     max_daily_lessons: Math.max(1, Math.round(r.max_daily_lessons || 1)),
     age_group: r.age_group,
-    pay_level_id: r.pay_level_id || null,
-    hourly_rate_cents: Math.max(0, Math.round((r.hourly || 0) * 100)),
-    travel_rate_cents: Math.max(0, Math.round((r.travel || 0) * 100)) || null,
-    mileage_rate_cents_per_mile: Math.max(0, Math.round((r.mileage || 0) * 100)),
+    ...(r.is_owner ? {} : {
+      pay_level_id: r.pay_level_id || null,
+      hourly_rate_cents: Math.max(0, Math.round((r.hourly || 0) * 100)),
+      travel_rate_cents: Math.max(0, Math.round((r.travel || 0) * 100)) || null,
+      mileage_rate_cents_per_mile: Math.max(0, Math.round((r.mileage || 0) * 100)),
+    }),
     show_on_site: r.is_active ? r.show_on_site : false,
   }).eq('id', r.id)
   busy.value = ''
