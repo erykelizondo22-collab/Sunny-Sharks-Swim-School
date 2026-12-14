@@ -63,8 +63,8 @@ import { applyThemeToDOM, type ThemeConfig } from '@/types'
 
 const store = useSiteConfigStore()
 
-const DEFAULT_THEME: ThemeConfig = { primary: '#008B8B', accent: '#FF6B35', surface: '#FFFFFF', text: '#1A2B3A', font_heading: 'Inter', font_body: 'Inter', radius: 'md' }
-const FONT_OPTIONS = ['Inter', 'Poppins', 'Nunito', 'Montserrat', 'Lato', 'Open Sans', 'Roboto', 'Quicksand', 'Raleway', 'Playfair Display']
+const DEFAULT_THEME: ThemeConfig = { primary: '#008B8B', accent: '#FF6B35', surface: '#FFFFFF', text: '#1A2B3A', font_heading: 'Bricolage Grotesque', font_body: 'Figtree', radius: 'md' }
+const FONT_OPTIONS = ['Bricolage Grotesque', 'Figtree', 'Inter', 'Poppins', 'Nunito', 'Montserrat', 'Lato', 'Open Sans', 'Roboto', 'Quicksand', 'Raleway', 'Playfair Display']
 
 const colors: { key: keyof ThemeConfig; label: string; hint: string }[] = [
   { key: 'primary', label: 'Primary color', hint: 'Buttons, links, highlights' },

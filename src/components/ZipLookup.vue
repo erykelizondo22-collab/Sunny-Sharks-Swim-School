@@ -1,26 +1,24 @@
 <template>
-  <div class="max-w-xl mx-auto">
-    <form class="flex flex-col sm:flex-row gap-3" novalidate @submit.prevent="check">
-      <div class="flex-1">
-        <label for="zip-input" class="sr-only">{{ content.home.zip_heading }}</label>
-        <input id="zip-input" v-model="zip" class="input text-center sm:text-left" inputmode="numeric" autocomplete="postal-code"
-          maxlength="5" placeholder="Enter your 5-digit ZIP code" aria-describedby="zip-result" @input="onInput" />
-      </div>
-      <button class="btn-primary px-8 py-3" :disabled="checking">{{ checking ? 'Checking…' : content.home.zip_button }}</button>
+  <div>
+    <form class="flex items-center gap-2 bg-white rounded-full p-1.5 pl-5 shadow-md shadow-primary-900/10 border border-primary-100 focus-within:ring-2 focus-within:ring-primary-500" novalidate @submit.prevent="check">
+      <label for="zip-input" class="sr-only">{{ content.home.zip_heading }}</label>
+      <input id="zip-input" v-model="zip" class="flex-1 min-w-0 bg-transparent border-0 outline-none text-text placeholder-gray-400 py-2.5" inputmode="numeric" autocomplete="postal-code"
+        maxlength="5" placeholder="Your 5-digit ZIP code" aria-describedby="zip-result" @input="onInput" />
+      <button class="btn-primary btn-pill px-6 py-2.5 shrink-0" :disabled="checking">{{ checking ? 'Checking…' : content.home.zip_button }}</button>
     </form>
 
     <div id="zip-result" class="mt-4 min-h-[1.5rem]" aria-live="polite">
       <p v-if="state === 'invalid'" class="text-yellow-800">Please enter a 5-digit ZIP code.</p>
       <p v-else-if="state === 'error'" class="text-red-700">We couldn’t check that right now. Please try again in a moment, or contact us.</p>
 
-      <div v-else-if="state === 'served'" class="rounded-xl border border-green-200 bg-green-50 p-4 text-left">
+      <div v-else-if="state === 'served'" class="rounded-2xl border border-green-200 bg-green-50 p-4 text-left">
         <p class="font-semibold text-green-900">{{ servedMessage }}</p>
-        <router-link to="/packages" class="inline-block mt-2 text-primary font-medium hover:underline">See lesson packages →</router-link>
+        <router-link to="/packages" class="inline-block mt-2 text-primary font-medium hover:underline">See lesson packages</router-link>
       </div>
 
-      <div v-else-if="state === 'not_served'" class="rounded-xl border border-yellow-200 bg-yellow-50 p-4 text-left">
+      <div v-else-if="state === 'not_served'" class="rounded-2xl border border-yellow-200 bg-yellow-50 p-4 text-left">
         <p class="text-yellow-900">{{ content.home.zip_not_served }}</p>
-        <router-link to="/contact" class="inline-block mt-2 text-primary font-medium hover:underline">Contact us →</router-link>
+        <router-link to="/contact" class="inline-block mt-2 text-primary font-medium hover:underline">Contact us</router-link>
       </div>
     </div>
   </div>
