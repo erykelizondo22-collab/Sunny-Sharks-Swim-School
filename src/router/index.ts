@@ -37,6 +37,8 @@ const OwnerGroups = () => import('@/views/owner/GroupsView.vue')
 const ClientCredits = () => import('@/views/client/CreditsView.vue')
 const ClientRefer = () => import('@/views/client/ReferView.vue')
 const ClientProfile = () => import('@/views/client/ProfileView.vue')
+const ClientReviews = () => import('@/views/client/ReviewsView.vue')
+const OwnerReviews = () => import('@/views/owner/ReviewsView.vue')
 
 // Instructor views
 const InstructorDashboard = () => import('@/views/instructor/DashboardView.vue')
@@ -119,6 +121,7 @@ const routes = [
       { path: 'waiver', component: ClientWaiver, name: 'client-waiver' },
       { path: 'credits', component: ClientCredits, name: 'client-credits' },
       { path: 'refer', component: ClientRefer, name: 'client-refer' },
+      { path: 'photos', component: ClientReviews, name: 'client-photos' },
       { path: 'groups', component: ClientGroups, name: 'client-groups' },
       { path: 'profile', component: ClientProfile, name: 'client-profile' },
     ],
@@ -158,6 +161,7 @@ const routes = [
       { path: 'availability', component: OwnerAvailability, name: 'owner-availability' },
       { path: 'capacity', component: OwnerCapacity, name: 'owner-capacity' },
       { path: 'pools', component: OwnerPools, name: 'owner-pools' },
+      { path: 'reviews', component: OwnerReviews, name: 'owner-reviews' },
       { path: 'our-instructors', component: OwnerOurInstructors, name: 'owner-our-instructors' },
       { path: 'dispatch', redirect: '/owner/routes' },
       { path: 'groups', component: OwnerGroups, name: 'owner-groups' },

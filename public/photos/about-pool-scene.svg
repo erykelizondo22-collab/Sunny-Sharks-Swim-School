@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" role="img" aria-label="Illustration of a friendly shark swimming in a sunny pool">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset="1" stop-color="#ffe3a1"/></linearGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fd3f0"/><stop offset="0.55" stop-color="#2aa8d8"/><stop offset="1" stop-color="#127db0"/></linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b7fa6"/><stop offset="0.6" stop-color="#7d9fc4"/><stop offset="1" stop-color="#b9d0e6"/></linearGradient>
+    <clipPath id="frame"><rect width="1200" height="900"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="900" fill="url(#sky)"/>
+    <circle cx="960" cy="170" r="92" fill="#ffd45e"/>
+    <circle cx="960" cy="170" r="132" fill="#ffd45e" opacity=".25"/>
+    <rect y="300" width="1200" height="600" fill="url(#water)"/>
+    <!-- deck edge -->
+    <rect y="286" width="1200" height="26" fill="#f4efe6"/>
+    <rect y="312" width="1200" height="10" fill="#d9d2c4" opacity=".6"/>
+    <!-- light ripples -->
+    <g fill="none" stroke="#ffffff" stroke-linecap="round" opacity=".45" stroke-width="7">
+      <path d="M60 380q40-22 80 0t80 0t80 0"/>
+      <path d="M520 360q40-22 80 0t80 0t80 0"/>
+      <path d="M880 410q40-22 80 0t80 0"/>
+      <path d="M220 470q40-22 80 0t80 0t80 0"/>
+      <path d="M760 520q40-22 80 0t80 0t80 0"/>
+    </g>
+    <!-- lane rope -->
+    <g>
+      <line x1="0" y1="740" x2="1200" y2="740" stroke="#ffffff" stroke-width="8" opacity=".9"/>
+      <g>
+        <circle cx="60" cy="740" r="17" fill="#ff7a59"/><circle cx="150" cy="740" r="17" fill="#fff"/>
+        <circle cx="240" cy="740" r="17" fill="#ff7a59"/><circle cx="330" cy="740" r="17" fill="#fff"/>
+        <circle cx="420" cy="740" r="17" fill="#ff7a59"/><circle cx="510" cy="740" r="17" fill="#fff"/>
+        <circle cx="600" cy="740" r="17" fill="#ff7a59"/><circle cx="690" cy="740" r="17" fill="#fff"/>
+        <circle cx="780" cy="740" r="17" fill="#ff7a59"/><circle cx="870" cy="740" r="17" fill="#fff"/>
+        <circle cx="960" cy="740" r="17" fill="#ff7a59"/><circle cx="1050" cy="740" r="17" fill="#fff"/>
+        <circle cx="1140" cy="740" r="17" fill="#ff7a59"/>
+      </g>
+    </g>
+    <!-- shark -->
+    <g transform="translate(150 430) rotate(-6 450 190)">
+      <!-- tail -->
+      <path d="M0 40 Q95 120 150 210 Q95 190 40 330 Q150 270 210 235 Z" fill="#5b7fa6"/>
+      <!-- body -->
+      <path d="M130 215 C200 90 420 40 640 110 C760 150 840 205 890 250 C800 330 640 380 460 360 C300 345 190 300 130 215 Z" fill="url(#body)"/>
+      <!-- belly -->
+      <path d="M200 270 C330 335 560 360 780 305 C700 350 600 385 460 372 C330 360 240 325 200 270 Z" fill="#f2f7fb"/>
+      <!-- dorsal fin -->
+      <path d="M430 92 C470 -20 560 -45 600 -50 C585 15 590 60 610 100 Z" fill="#46688f"/>
+      <!-- pectoral fin -->
+      <path d="M520 310 C500 370 440 420 380 440 C440 380 440 345 470 305 Z" fill="#46688f"/>
+      <!-- eye -->
+      <circle cx="758" cy="205" r="26" fill="#fff"/><circle cx="766" cy="207" r="14" fill="#1d2a3a"/><circle cx="771" cy="201" r="5" fill="#fff"/>
+      <!-- smile -->
+      <path d="M800 270 Q850 290 880 262" fill="none" stroke="#1d2a3a" stroke-width="8" stroke-linecap="round"/>
+      <path d="M826 281 l8 20 l12 -17 Z M852 280 l8 18 l11 -14 Z" fill="#fff"/>
+      <!-- gills -->
+      <g stroke="#46688f" stroke-width="7" stroke-linecap="round" fill="none"><path d="M640 190q-14 30 0 62"/><path d="M670 192q-14 30 0 62"/><path d="M700 196q-14 30 0 62"/></g>
+    </g>
+    <!-- bubbles -->
+    <g fill="none" stroke="#ffffff" stroke-width="5" opacity=".8">
+      <circle cx="1030" cy="500" r="16"/><circle cx="1075" cy="445" r="10"/><circle cx="1010" cy="410" r="7"/><circle cx="1090" cy="560" r="12"/>
+    </g>
+  </g>
+</svg>

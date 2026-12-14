@@ -14,7 +14,7 @@
           <p v-for="(para, n) in paragraphs(c.about.story_body)" :key="n" class="text-gray-700 mb-4">{{ para }}</p>
         </div>
         <div class="rounded-3xl overflow-hidden bg-primary-50 aspect-[4/3]">
-          <img :src="photo?.url || '/photos/instructor-towel.jpg'" :alt="photo?.alt || 'A smiling instructor with a young swimmer wrapped in a towel after her lesson'" class="w-full h-full object-cover" />
+          <img :src="photo?.url || '/photos/about-pool-scene.svg'" :alt="photo?.alt || 'Illustration of a friendly shark swimming in a sunny pool'" class="w-full h-full object-cover" />
         </div>
       </div>
     </section>
@@ -37,6 +37,8 @@
         <InstructorGrid :instructors="siteConfigStore.instructors" />
       </div>
     </section>
+
+    <FamilyPhotos />
 
     <section class="py-16 bg-gray-50">
       <div class="container-app max-w-3xl">
@@ -66,6 +68,7 @@ import { computed, onMounted } from 'vue'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { paragraphs } from '@/utils/content'
 import InstructorGrid from '@/components/InstructorGrid.vue'
+import FamilyPhotos from '@/components/FamilyPhotos.vue'
 import { setPageMeta } from '@/utils/pageMeta'
 
 const siteConfigStore = useSiteConfigStore()
