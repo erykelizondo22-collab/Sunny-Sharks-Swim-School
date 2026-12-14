@@ -13,3 +13,5 @@ verify_jwt = false
 # Stripe calls this; authenticity is checked with Stripe's signature instead of a JWT
 [functions.stripe-webhook]
 verify_jwt = false
+[functions.notify-new-booking]
+verify_jwt = false

@@ -10,6 +10,7 @@
 
     <p v-if="error" class="text-red-600 mb-4" role="alert">{{ error }}</p>
     <p v-if="removedNote" class="text-green-700 mb-4" role="status">{{ removedNote }}</p>
+    <p v-if="pendingCount" class="rounded-lg bg-yellow-50 border border-yellow-200 px-4 py-3 text-yellow-900 mb-4" role="status">{{ pendingCount }} instructor{{ pendingCount === 1 ? ' is' : 's are' }} waiting for you to approve a profile update. Look for the yellow box below.</p>
 
     <!-- Invite by text message -->
     <section class="card p-5 mb-4 border-primary/30">
@@ -103,6 +104,29 @@
             <button v-else type="button" class="btn-outline px-4 py-2" :disabled="busy === r.id" @click="reinstate(r)">Reinstate</button>
           </div>
         </div>
+
+        <div v-if="drafts[r.id]?.status === 'pending'" class="rounded-lg bg-yellow-50 border border-yellow-300 p-4 mb-6">
+          <h3 class="font-semibold text-yellow-900">Profile update waiting for your approval</h3>
+          <p class="text-sm text-yellow-900 mb-3">{{ r.show_on_site ? 'They are on the public site, so nothing changes there until you approve.' : 'They are not on the public site yet.' }}</p>
+          <div class="grid sm:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="font-medium mb-1">New bio</p>
+              <p class="whitespace-pre-line text-gray-800">{{ drafts[r.id].bio || '(empty)' }}</p>
+              <p class="font-medium mt-3 mb-1">New specialties</p>
+              <p class="text-gray-800">{{ (drafts[r.id].specialties ?? []).join(', ') || '(none)' }}</p>
+            </div>
+            <div v-if="draftPhotoUrl[r.id]">
+              <p class="font-medium mb-1">New photo</p>
+              <img :src="draftPhotoUrl[r.id]" alt="New photo from the instructor" class="w-28 h-28 rounded-full object-cover border border-yellow-300" />
+            </div>
+          </div>
+          <div class="flex flex-wrap items-end gap-3 mt-4">
+            <button type="button" class="btn-primary px-4 py-2" :disabled="reviewBusy === r.id" @click="approveDraft(r)">{{ reviewBusy === r.id ? 'Working…' : 'Approve and publish' }}</button>
+            <div class="flex-1 min-w-[12rem]"><label class="label" :for="`rn-${r.id}`">Note if you decline (optional)</label><input :id="`rn-${r.id}`" v-model="rejectNote[r.id]" class="input" placeholder="e.g. Please use a photo with just you" /></div>
+            <button type="button" class="rounded-lg border border-gray-300 px-4 py-2 font-medium hover:bg-white" :disabled="reviewBusy === r.id" @click="rejectDraft(r)">Decline</button>
+          </div>
+        </div>
+        <p v-else-if="drafts[r.id]?.status === 'rejected'" class="text-sm text-gray-600 mb-4">You declined their last update. They can edit and send it again.</p>
 
         <fieldset class="grid sm:grid-cols-3 gap-3 mb-6 border border-gray-100 rounded-lg p-4">
           <legend class="px-2 text-sm font-medium">Contact (private)</legend>
@@ -215,7 +239,7 @@
 
 <script setup lang="ts">
 import BufferSetting from '@/components/BufferSetting.vue'
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { supabase } from '@/utils/supabase'
 import { uploadSiteImage, removeSiteImage } from '@/utils/media'
 import { useAuthStore } from '@/stores/auth'
@@ -228,6 +252,55 @@ import { SITE_URL } from '@/utils/pageMeta'
 
 const store = useSiteConfigStore()
 const auth = useAuthStore()
+const drafts = ref<Record<string, any>>({})
+const draftPhotoUrl = ref<Record<string, string>>({})
+const rejectNote = reactive<Record<string, string>>({})
+const reviewBusy = ref('')
+const pendingCount = computed(() => Object.values(drafts.value).filter((d: any) => d.status === 'pending').length)
+
+async function loadDrafts() {
+  const { data } = await supabase.from('instructor_profile_drafts').select('*')
+  const map: Record<string, any> = {}
+  const urls: Record<string, string> = {}
+  for (const d of data ?? []) {
+    map[d.instructor_id] = d
+    if (d.photo_path) {
+      const { data: signed } = await supabase.storage.from('instructor-drafts').createSignedUrl(d.photo_path, 3600)
+      if (signed?.signedUrl) urls[d.instructor_id] = signed.signedUrl
+    }
+  }
+  drafts.value = map; draftPhotoUrl.value = urls
+}
+
+async function approveDraft(r: Row) {
+  const d = drafts.value[r.id]
+  if (!d) return
+  error.value = ''; reviewBusy.value = r.id
+  let published: string | null = null
+  try {
+    if (d.photo_path) {
+      // Copy the approved photo into the public image folder
+      const { data: blob, error: dlErr } = await supabase.storage.from('instructor-drafts').download(d.photo_path)
+      if (dlErr || !blob) throw dlErr ?? new Error('Could not read the photo')
+      published = await uploadSiteImage(new File([blob], 'photo', { type: blob.type || 'image/jpeg' }), 'instructors')
+    }
+    const { error: err } = await supabase.rpc('owner_approve_profile_draft', { p_instructor: r.id, p_photo_path: published })
+    if (err) { if (published) await removeSiteImage(published); throw err }
+    if (published) await removeSiteImage(r.photo_path)
+    if (d.photo_path) await supabase.storage.from('instructor-drafts').remove([d.photo_path])
+    await load()
+  } catch (e: any) {
+    error.value = e?.message ?? 'Could not approve'
+  } finally { reviewBusy.value = '' }
+}
+
+async function rejectDraft(r: Row) {
+  error.value = ''; reviewBusy.value = r.id
+  const { error: err } = await supabase.rpc('owner_reject_profile_draft', { p_instructor: r.id, p_note: rejectNote[r.id] ?? '' })
+  reviewBusy.value = ''
+  if (err) { error.value = err.message; return }
+  await loadDrafts()
+}
 
 interface Row {
   id: string; name: string; email: string; originalEmail: string; phone: string; worker_type: string; pay_level_id: string; zelle_contact: string; tax_override: string; bio: string; public_title: string; specialties_text: string
@@ -357,6 +430,7 @@ async function load() {
     supabase.from('pay_levels').select('id, name, hourly_rate_cents, travel_rate_cents').order('sort_order').order('hourly_rate_cents'),
   ])
   levels.value = lv ?? []
+  await loadDrafts()
   if (err) { error.value = err.message; loading.value = false; return }
   rows.value = (data ?? []).map((p: any) => ({
     id: p.id, name: p.profiles?.full_name ?? '', email: p.profiles?.email ?? '', originalEmail: p.profiles?.email ?? '', phone: p.profiles?.phone ?? '',
