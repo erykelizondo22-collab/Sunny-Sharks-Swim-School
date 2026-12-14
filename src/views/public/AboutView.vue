@@ -13,11 +13,8 @@
           <h2 class="font-heading text-3xl font-bold mb-4">{{ c.about.story_heading }}</h2>
           <p v-for="(para, n) in paragraphs(c.about.story_body)" :key="n" class="text-gray-700 mb-4">{{ para }}</p>
         </div>
-        <div class="rounded-2xl overflow-hidden bg-primary-50 aspect-[4/3] flex items-center justify-center">
-          <img v-if="photo" :src="photo.url" :alt="photo.alt || 'Instructor teaching a swim lesson'" class="w-full h-full object-cover" />
-          <svg v-else class="w-24 h-24 text-primary-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 15c2 0 2-1.5 4.5-1.5S10 15 12 15s2.5-1.5 4.5-1.5S19 15 21 15M3 19c2 0 2-1.5 4.5-1.5S10 19 12 19s2.5-1.5 4.5-1.5S19 19 21 19M8 11l3-5 2 3 3-2" />
-          </svg>
+        <div class="rounded-3xl overflow-hidden bg-primary-50 aspect-[4/3]">
+          <img :src="photo?.url || '/photos/instructor-towel.jpg'" :alt="photo?.alt || 'A smiling instructor with a young swimmer wrapped in a towel after her lesson'" class="w-full h-full object-cover" />
         </div>
       </div>
     </section>

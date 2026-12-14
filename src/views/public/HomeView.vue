@@ -128,6 +128,15 @@
         </div>
       </section>
 
+      <!-- Photos from real lessons -->
+      <section v-else-if="key === 'gallery'" class="py-20 lg:py-28 bg-white">
+        <div class="container-app">
+          <h2 class="font-heading text-3xl md:text-5xl font-bold tracking-tight text-text max-w-2xl text-balance">What a lesson looks like</h2>
+          <p class="text-lg text-text/70 mt-3 mb-12 max-w-xl">Patient, one-on-one teaching, with plenty of games along the way.</p>
+          <PhotoGallery />
+        </div>
+      </section>
+
       <!-- Instructors (opt-in per instructor from the owner portal) -->
       <section v-else-if="key === 'instructors' && instructors.length" class="py-20 lg:py-28 bg-white">
         <div class="container-app">
@@ -194,6 +203,7 @@ import SmartLink from '@/components/SmartLink.vue'
 import InstructorGrid from '@/components/InstructorGrid.vue'
 import BlockRenderer from '@/components/BlockRenderer.vue'
 import ZipLookup from '@/components/ZipLookup.vue'
+import PhotoGallery from '@/components/PhotoGallery.vue'
 
 const siteConfigStore = useSiteConfigStore()
 const c = computed(() => siteConfigStore.content)
@@ -223,6 +233,8 @@ const sections = computed(() => {
   const order = [...(l.sections?.length ? l.sections : DEFAULT_SECTIONS)]
   // Extra sections the owner built show up even if the saved layout predates them
   if (!order.includes('custom')) order.splice(Math.max(0, order.indexOf('cta')) || order.length, 0, 'custom')
+  // The photo gallery sits right after the 'why families choose us' band unless the owner has placed it elsewhere
+  if (!order.includes('gallery')) order.splice(order.includes('about') ? order.indexOf('about') + 1 : order.length, 0, 'gallery')
   return order.filter((k) => l.visibility?.[k] !== false)
 })
 const hero = computed(() => siteConfigStore.media.hero_banner ?? null)
