@@ -116,6 +116,7 @@
       <div class="grid sm:grid-cols-2 gap-4">
         <div><label class="label" for="r-lead">Families must book at least (days ahead)</label><input id="r-lead" v-model.number="rules.lead" type="number" min="0" max="120" class="input" /></div>
         <div><label class="label" for="r-max">…and up to (days ahead)</label><input id="r-max" v-model.number="rules.horizon" type="number" min="1" max="365" class="input" /></div>
+        <div class="sm:col-span-2"><label class="label" for="r-open">Start accepting new lessons on</label><input id="r-open" v-model="rules.openFrom" type="date" class="input max-w-xs" /><p class="text-xs text-gray-500 mt-1">Families can't book lessons before this date. Leave it empty to accept lessons as soon as the booking days above allow.</p></div>
       </div>
       <div>
         <label class="flex items-center gap-2 font-medium"><input v-model="rules.breakOn" type="checkbox" class="w-4 h-4" /> Give every instructor a break</label>
@@ -150,7 +151,7 @@ const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
-const rules = reactive({ lead: 30, horizon: 90, breakOn: false, breakAfter: 240, breakMin: 30 })
+const rules = reactive({ lead: 30, horizon: 90, breakOn: false, breakAfter: 240, breakMin: 30, openFrom: '' })
 
 const monthEnd = computed(() => { const [y, m] = month.value.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10) })
 const confirmBy = computed(() => addDays(month.value, -rules.lead))
@@ -250,7 +251,9 @@ async function saveRules() {
     { key: 'min_booking_lead_days', value: Math.round(rules.lead) },
     { key: 'max_booking_days', value: Math.round(rules.horizon) },
     { key: 'break_rule', value: { enabled: rules.breakOn, after_minutes: Math.round(rules.breakAfter), minutes: Math.round(rules.breakMin) } },
+    ...(rules.openFrom ? [{ key: 'bookings_open_from', value: rules.openFrom }] : []),
   ], { onConflict: 'key' })
+  if (!err && !rules.openFrom) await supabase.from('app_settings').delete().eq('key', 'bookings_open_from')
   busy.value = false
   if (err) { error.value = err.message; return }
   notice.value = 'Saved.'; await load()
@@ -263,7 +266,7 @@ async function load() {
     const [pd, oh, st] = await Promise.all([
       loadPlanData(month.value, monthEnd.value),
       supabase.from('operating_hours').select('id, label, start_date, end_date, weekday, open_time, close_time').order('start_date'),
-      supabase.from('app_settings').select('key, value').in('key', ['min_booking_lead_days', 'max_booking_days', 'break_rule']),
+      supabase.from('app_settings').select('key, value').in('key', ['min_booking_lead_days', 'max_booking_days', 'break_rule', 'bookings_open_from']),
     ])
     if (oh.error) throw oh.error
     data.value = pd
@@ -271,6 +274,7 @@ async function load() {
     for (const r of (st.data ?? []) as any[]) {
       if (r.key === 'min_booking_lead_days') rules.lead = Number(r.value)
       if (r.key === 'max_booking_days') rules.horizon = Number(r.value)
+      if (r.key === 'bookings_open_from') rules.openFrom = String(r.value)
       if (r.key === 'break_rule') { rules.breakOn = !!r.value.enabled; rules.breakAfter = Number(r.value.after_minutes); rules.breakMin = Number(r.value.minutes) }
     }
   } catch (e: any) { error.value = e?.message ?? 'Could not load' } finally { loading.value = false }

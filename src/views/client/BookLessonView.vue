@@ -44,7 +44,7 @@
         <div v-if="mode === 'once'">
           <label class="label" for="bk-d">Date</label>
           <input id="bk-d" v-model="form.date" type="date" class="input max-w-xs" :min="minDate" :max="maxDate" required />
-          <p class="text-xs text-gray-500 mt-1">Book at least {{ cfg.lead }} days ahead so we can confirm your instructor.</p>
+          <p class="text-xs text-gray-500 mt-1">Book at least {{ cfg.lead }} days ahead so we can confirm your instructor.<template v-if="cfg.openFrom"> We are accepting new lessons starting {{ longDate(cfg.openFrom) }}.</template></p>
         </div>
         <div v-else class="grid sm:grid-cols-2 gap-4">
           <div>
@@ -58,7 +58,7 @@
             <input id="bk-n" v-model.number="weeks" type="number" class="input" min="1" :max="maxWeeks" required />
             <p class="text-xs text-gray-500 mt-1">One lesson credit per week. You have {{ chosenAvailable }} available.</p>
           </div>
-          <p class="sm:col-span-2 text-xs text-gray-500">Your first lesson can be on {{ longDate(form.date) }} (we need at least {{ cfg.lead }} days to confirm your instructor).</p>
+          <p class="sm:col-span-2 text-xs text-gray-500">Your first lesson can be on {{ longDate(form.date) }} (we need at least {{ cfg.lead }} days to confirm your instructor<template v-if="cfg.openFrom"> and we are accepting new lessons starting {{ longDate(cfg.openFrom) }}</template>).</p>
         </div>
         <div>
           <p class="label" id="bk-t-label">Time (Eastern)</p>
@@ -127,8 +127,11 @@ const loading = ref(true)
 const submitting = ref(false)
 const error = ref('')
 const success = ref(false)
-const cfg = reactive({ lead: 30, horizon: 90, buffer: 5, grid: 5, breakOn: false, breakAfter: 240, breakMin: 30 })
-const minDate = computed(() => addDays(todayET(), cfg.lead))
+const cfg = reactive({ lead: 30, horizon: 90, buffer: 5, grid: 5, breakOn: false, breakAfter: 240, breakMin: 30, openFrom: '' })
+const minDate = computed(() => {
+  const byLead = addDays(todayET(), cfg.lead)
+  return cfg.openFrom && cfg.openFrom > byLead ? cfg.openFrom : byLead
+})
 const maxDate = computed(() => addDays(todayET(), cfg.horizon))
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const mode = ref<'weekly' | 'once'>('weekly')
@@ -155,7 +158,7 @@ function firstOn(wd: number): string {
 /** Weekdays on which we have lessons */
 const openWeekdays = computed(() => [1, 2, 3, 4, 5, 6, 0].filter((w) => windowsOn(hoursRows.value, firstOn(w)).length))
 const chosenAvailable = computed(() => credits.value.find((c) => c.id === form.creditId)?.available ?? 0)
-const maxWeeks = computed(() => Math.max(1, Math.min(chosenAvailable.value, Math.floor((cfg.horizon - cfg.lead) / 7) + 1)))
+const maxWeeks = computed(() => Math.max(1, Math.min(chosenAvailable.value, Math.floor((new Date(`${maxDate.value}T12:00:00`).getTime() - new Date(`${minDate.value}T12:00:00`).getTime()) / 86400000 / 7) + 1)))
 /** One lesson per week at the chosen time; weeks where that time isn't offered are skipped */
 const plan = computed(() => {
   if (mode.value !== 'weekly' || form.slot === null) return [] as { date: string; ok: boolean }[]
@@ -234,6 +237,7 @@ async function load() {
   const pc: any = conf.data ?? {}
   cfg.lead = Number(pc.min_booking_lead_days ?? 30); cfg.horizon = Number(pc.max_booking_days ?? 90)
   cfg.buffer = Number(pc.buffer_minutes ?? 5); cfg.grid = Number(pc.start_grid_minutes ?? 5)
+  cfg.openFrom = typeof pc.bookings_open_from === 'string' ? pc.bookings_open_from : ''
   cfg.breakOn = !!pc.break_rule?.enabled; cfg.breakAfter = Number(pc.break_rule?.after_minutes ?? 240); cfg.breakMin = Number(pc.break_rule?.minutes ?? 30)
   hoursRows.value = (hrs.data ?? []) as HoursRow[]
   // Start on the first open day at or after the earliest bookable date
