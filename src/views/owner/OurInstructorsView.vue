@@ -2,11 +2,11 @@
   <div>
     <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
       <div>
-        <h1 class="text-3xl font-bold">Our instructors page</h1>
-        <p class="text-gray-600 max-w-2xl">Drag the cards to choose who appears on the public page and in what order. Nothing changes on the site until you press Publish.</p>
+        <h1 class="text-3xl font-bold">Instructors on the About page</h1>
+        <p class="text-gray-600 max-w-2xl">Drag the cards to choose who appears on your About page and in what order. Nothing changes on the site until you press Publish.</p>
       </div>
       <div class="flex items-center gap-3">
-        <router-link to="/instructors" target="_blank" class="btn-outline px-4 py-2">View public page</router-link>
+        <router-link to="/about" target="_blank" class="btn-outline px-4 py-2">View About page</router-link>
         <button class="btn-primary px-5 py-2" :disabled="!dirty || busy" @click="publish">{{ busy ? 'Publishing…' : dirty ? 'Publish changes' : 'Published' }}</button>
       </div>
     </div>
@@ -16,7 +16,7 @@
     <p v-if="loading" class="text-gray-500">Loading…</p>
 
     <template v-else>
-      <h2 class="font-semibold mb-1">On the public page</h2>
+      <h2 class="font-semibold mb-1">On the About page</h2>
       <p class="text-sm text-gray-500 mb-3">First card appears first. On a phone, use the arrow buttons instead of dragging.</p>
       <div v-if="shown.length" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8" @dragover.prevent>
         <article
@@ -49,9 +49,9 @@
           </div>
         </article>
       </div>
-      <p v-else class="text-gray-500 mb-8">Nobody is on the page yet. Add an instructor below.</p>
+      <p v-else class="text-gray-500 mb-8">Nobody is on the About page yet. Add an instructor below.</p>
 
-      <h2 class="font-semibold mb-3">Not on the page</h2>
+      <h2 class="font-semibold mb-3">Not on the About page</h2>
       <ul v-if="hidden.length" class="space-y-2 max-w-xl">
         <li v-for="c in hidden" :key="c.id" class="card p-3 flex items-center justify-between gap-3">
           <span class="flex items-center gap-3 min-w-0">
@@ -64,7 +64,7 @@
           <button type="button" class="btn-outline px-4 py-1.5" @click="show(c)">Add to page</button>
         </li>
       </ul>
-      <p v-else class="text-gray-500">Everyone is on the page.</p>
+      <p v-else class="text-gray-500">Everyone is on the About page.</p>
       <p class="text-xs text-gray-500 mt-6 max-w-xl">Names, titles, bios and photos come from each instructor’s profile. Edit titles and approve their updates on the Instructors page.</p>
     </template>
   </div>
@@ -143,7 +143,7 @@ async function publish() {
   busy.value = false
   if (err) { error.value = err.message; return }
   original.value = signature()
-  notice.value = 'Published. The public page now shows this order.'
+  notice.value = 'Published. Your About page now shows this order.'
   store.fetchInstructors().catch(() => {})
 }
 

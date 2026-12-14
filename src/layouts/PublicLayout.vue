@@ -12,7 +12,7 @@
           </router-link>
 
           <div class="hidden md:flex items-center gap-9">
-            <SmartLink v-for="l in navLinks" :key="l.url + l.label" :to="l.url" class="text-text/80 hover:text-primary-700 transition-colors font-medium">{{ l.label }}</SmartLink>
+            <SmartLink v-for="l in content.nav.links" :key="l.url + l.label" :to="l.url" class="text-text/80 hover:text-primary-700 transition-colors font-medium">{{ l.label }}</SmartLink>
           </div>
 
           <div class="flex items-center gap-4">
@@ -28,7 +28,7 @@
 
       <div v-show="mobileMenuOpen" class="md:hidden overflow-hidden bg-surface border-t border-gray-100">
         <div class="container-app py-4 space-y-3" @click="mobileMenuOpen = false">
-          <SmartLink v-for="l in navLinks" :key="'m' + l.url + l.label" :to="l.url" class="block px-4 py-2 text-text hover:text-primary hover:bg-gray-50 rounded-lg font-medium">{{ l.label }}</SmartLink>
+          <SmartLink v-for="l in content.nav.links" :key="'m' + l.url + l.label" :to="l.url" class="block px-4 py-2 text-text hover:text-primary hover:bg-gray-50 rounded-lg font-medium">{{ l.label }}</SmartLink>
           <router-link v-if="content.nav.login_text" to="/login" class="block px-4 py-2 text-text hover:text-primary hover:bg-gray-50 rounded-lg font-medium">{{ content.nav.login_text }}</router-link>
           <router-link v-if="content.nav.cta_text" to="/packages" class="btn-accent btn-pill w-full text-center mt-2">{{ content.nav.cta_text }}</router-link>
         </div>
@@ -62,7 +62,7 @@
           <div>
             <h4 class="font-heading font-semibold mb-4 text-white">Quick Links</h4>
             <nav class="space-y-2 text-sm">
-              <SmartLink v-for="l in footerLinks" :key="'f' + l.url + l.label" :to="l.url" class="block text-primary-100/80 hover:text-white">{{ l.label }}</SmartLink>
+              <SmartLink v-for="l in content.footer.links" :key="'f' + l.url + l.label" :to="l.url" class="block text-primary-100/80 hover:text-white">{{ l.label }}</SmartLink>
             </nav>
           </div>
           <div v-if="content.footer.show_portal_links">
@@ -99,14 +99,8 @@ const brandName = computed(() => branding.value?.brand_name || 'Sunny Sharks Swi
 const content = computed(() => siteConfigStore.content)
 const logo = computed(() => siteConfigStore.media.logo ?? null)
 
-// The Our Instructors link only shows once at least one instructor is listed
-const hasInstructors = computed(() => siteConfigStore.instructors.length > 0)
-const navLinks = computed(() => content.value.nav.links.filter((l: any) => l.url !== '/instructors' || hasInstructors.value))
-const footerLinks = computed(() => content.value.footer.links.filter((l: any) => l.url !== '/instructors' || hasInstructors.value))
-
 onMounted(async () => {
   await siteConfigStore.fetchConfig().catch(() => {})
-  siteConfigStore.fetchInstructors().catch(() => {})
 })
 
 // Close mobile menu on route change; also pick up owner edits if this tab has been open a while

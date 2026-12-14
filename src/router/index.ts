@@ -58,7 +58,6 @@ const OwnerAvailability = () => import('@/views/owner/AvailabilityView.vue')
 const OwnerCapacity = () => import('@/views/owner/CapacityView.vue')
 const OwnerPools = () => import('@/views/owner/PoolsView.vue')
 const OwnerOurInstructors = () => import('@/views/owner/OurInstructorsView.vue')
-const OurInstructors = () => import('@/views/public/OurInstructorsView.vue')
 const OwnerRoutes = () => import('@/views/owner/RoutesView.vue')
 const OwnerPayroll = () => import('@/views/owner/PayrollView.vue')
 const OwnerPayouts = () => import('@/views/owner/PayoutsView.vue')
@@ -80,7 +79,7 @@ const routes = [
       { path: '', component: Home, name: 'home' },
       { path: 'packages', component: Packages, name: 'packages' },
       { path: 'about', component: About, name: 'about' },
-      { path: 'instructors', component: OurInstructors, name: 'our-instructors' },
+      { path: 'instructors', redirect: '/about' },
       { path: 'contact', component: Contact, name: 'contact' },
       { path: 'privacy', component: Legal, name: 'privacy' },
       { path: 'terms', component: Legal, name: 'terms' },
