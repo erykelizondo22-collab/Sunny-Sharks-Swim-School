@@ -30,7 +30,8 @@
 
       <!-- Year to date -->
       <section class="card p-6 mb-6">
-        <h2 class="text-xl font-semibold mb-4">{{ year }} so far (paid)</h2>
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4"><h2 class="text-xl font-semibold">{{ year }} so far (paid)</h2>
+          <button v-if="payments.length" type="button" class="btn-outline px-4 py-2 text-sm" @click="openYear">Year statement</button></div>
         <dl class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
           <div><dt class="text-gray-500">Before taxes</dt><dd class="text-2xl font-bold">{{ money(ytd.gross) }}</dd></div>
           <div><dt class="text-gray-500">{{ isContractor ? 'Suggested tax set-aside' : 'Taxes withheld' }}</dt><dd class="text-2xl font-bold">{{ money(isContractor ? ytd.setAside : ytd.withheld) }}</dd></div>
@@ -47,7 +48,7 @@
           <thead class="bg-gray-50 text-left text-gray-600"><tr><th class="p-3">Paid</th><th class="p-3">Period</th><th class="p-3 text-right">Lessons</th><th class="p-3 text-right">Before taxes</th><th class="p-3 text-right">{{ isContractor ? 'Set aside (est.)' : 'Withheld' }}</th><th class="p-3 text-right">You received</th><th class="p-3">How</th></tr></thead>
           <tbody>
             <tr v-for="p in payments" :key="p.id" class="border-t border-gray-100">
-              <td class="p-3">{{ fmtDate(p.paid_at) }}</td>
+              <td class="p-3">{{ fmtDate(p.paid_at) }}<button type="button" class="block text-xs text-primary hover:underline" @click="openReceipt(p)">Receipt</button></td>
               <td class="p-3 text-gray-600">{{ shortDate(p.period_start) }} – {{ shortDate(p.period_end) }}</td>
               <td class="p-3 text-right">{{ p.lessons_count }}</td>
               <td class="p-3 text-right">{{ money(p.wages_cents + p.mileage_cents + p.adjustments_cents) }}</td>
@@ -83,11 +84,17 @@ import PayBreakdown from '@/components/PayBreakdown.vue'
 import { useAuthStore } from '@/stores/auth'
 import { addDays, etToIso, fmtDate, fmtDateTime, label, money, todayET } from '@/utils/format'
 import { methodLabel, type PayEstimate } from '@/utils/payroll'
+import { buildReceiptHtml, buildYearStatementHtml, openDoc, type DocContext } from '@/utils/payDocs'
+import { useSiteConfigStore } from '@/stores/siteConfig'
 
 const auth = useAuthStore()
 const loading = ref(true)
 const error = ref('')
 const me = computed(() => auth.user?.id ?? '')
+const site = useSiteConfigStore()
+const docCtx = (): DocContext => ({ business: site.branding?.brand_name || 'Sunny Sharks Swim School', email: site.branding?.contact_email, phone: site.branding?.contact_phone, area: site.branding?.service_area, worker: auth.user?.full_name || 'Instructor' })
+const openReceipt = (p: any) => openDoc(buildReceiptHtml(p, payments.value, docCtx()))
+const openYear = () => openDoc(buildYearStatementHtml(year, payments.value, docCtx()))
 const workerType = ref<'contractor' | 'employee'>('contractor')
 const isContractor = computed(() => workerType.value === 'contractor')
 const year = todayET().slice(0, 4)

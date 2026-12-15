@@ -8,7 +8,8 @@
     </div>
 
     <p v-if="error" class="text-red-600 mb-4" role="alert">{{ error }}</p>
-    <p v-if="notice" class="text-green-700 mb-4" role="status">{{ notice }}</p>
+    <p v-if="notice" class="text-green-700 mb-4" role="status">{{ notice }}
+      <button v-if="lastPaid" type="button" class="ml-2 underline font-medium" @click="openReceipt(lastPaid)">Open the pay receipt</button></p>
 
     <div class="flex gap-2 mb-6 border-b border-gray-200" role="tablist">
       <button v-for="t in TABS" :key="t.id" type="button" role="tab" :aria-selected="tab === t.id" class="px-4 py-2 text-sm font-medium border-b-2 -mb-px" :class="tab === t.id ? 'border-primary text-primary' : 'border-transparent text-gray-600 hover:text-text'" @click="tab = t.id">{{ t.label }}</button>
@@ -145,7 +146,7 @@
                 <td class="p-3 text-right">{{ money(p.wages_cents + p.mileage_cents + p.adjustments_cents) }}</td><td class="p-3 text-right">{{ money(p.withheld_cents) }}</td><td class="p-3 text-right">{{ money(p.set_aside_cents) }}</td>
                 <td class="p-3 text-right font-semibold">{{ money(p.net_paid_cents) }}</td>
                 <td class="p-3">{{ methodLabel(p.method) }}<span v-if="p.reference" class="text-gray-500"> · {{ p.reference }}</span></td>
-                <td class="p-3"><button type="button" class="text-xs text-red-600 hover:underline" @click="voidPayment(p)">Undo</button></td>
+                <td class="p-3"><button type="button" class="text-xs text-primary hover:underline mr-3" @click="openReceipt(p)">Receipt</button><button type="button" class="text-xs text-red-600 hover:underline" @click="voidPayment(p)">Undo</button></td>
               </tr>
             </tbody>
           </table>
@@ -157,7 +158,7 @@
           <table class="w-full text-sm">
             <thead class="bg-gray-50 text-left text-gray-600"><tr><th class="p-3">Instructor</th><th class="p-3">Type</th><th class="p-3 text-right">Total sent</th><th class="p-3 text-right">Taxable pay</th><th class="p-3 text-right">Withheld</th><th class="p-3 text-right">Employer taxes (est.)</th></tr></thead>
             <tbody>
-              <tr v-for="t in yearTotals" :key="t.id" class="border-t border-gray-100"><td class="p-3 font-medium">{{ t.name }}</td><td class="p-3">{{ t.type === 'contractor' ? '1099' : 'W-2' }}</td><td class="p-3 text-right font-semibold">{{ money(t.net) }}</td><td class="p-3 text-right">{{ money(t.taxable) }}</td><td class="p-3 text-right">{{ money(t.withheld) }}</td><td class="p-3 text-right">{{ money(t.employer) }}</td></tr>
+              <tr v-for="t in yearTotals" :key="t.id" class="border-t border-gray-100"><td class="p-3 font-medium">{{ t.name }}<button type="button" class="block text-xs font-normal text-primary hover:underline" @click="openYearStatement(t.id)">Year statement</button></td><td class="p-3">{{ t.type === 'contractor' ? '1099' : 'W-2' }}</td><td class="p-3 text-right font-semibold">{{ money(t.net) }}</td><td class="p-3 text-right">{{ money(t.taxable) }}</td><td class="p-3 text-right">{{ money(t.withheld) }}</td><td class="p-3 text-right">{{ money(t.employer) }}</td></tr>
               <tr v-if="!yearTotals.length"><td colspan="6" class="p-4 text-gray-500">Nothing yet.</td></tr>
             </tbody>
           </table>
@@ -241,6 +242,8 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { supabase } from '@/utils/supabase'
 import { addDays, dateET, fmtDate, fmtDateTime, label, money, todayET } from '@/utils/format'
 import { PAY_METHODS, downloadCsv, lastPeriodEnd, methodLabel, type PayEstimate, type PaySchedule } from '@/utils/payroll'
+import { buildReceiptHtml, buildYearStatementHtml, openDoc, type DocContext } from '@/utils/payDocs'
+import { useSiteConfigStore } from '@/stores/siteConfig'
 
 const TABS = [{ id: 'run', label: 'Run payroll' }, { id: 'adjust', label: 'Bonuses & adjustments' }, { id: 'history', label: 'History' }, { id: 'settings', label: 'Rates & schedule' }] as const
 const CONTRACTOR_FIELDS = [
@@ -266,6 +269,15 @@ const loading = ref(true)
 const saving = ref(false)
 const error = ref('')
 const notice = ref('')
+const site = useSiteConfigStore()
+const lastPaid = ref<any>(null)
+const docCtx = (id: string): DocContext => ({ business: site.branding?.brand_name || 'Sunny Sharks Swim School', email: site.branding?.contact_email, phone: site.branding?.contact_phone, area: site.branding?.service_area, worker: nameOf(id) })
+const openReceipt = (p: any) => openDoc(buildReceiptHtml(p, payments.value, docCtx(p.instructor_id)))
+function openYearStatement(id: string) {
+  const mine = payments.value.filter((p) => p.instructor_id === id)
+  const yr = hist.year || (mine.map((p) => String(p.paid_at).slice(0, 4)).sort().pop() ?? todayET().slice(0, 4))
+  openDoc(buildYearStatementHtml(yr, mine, docCtx(id)))
+}
 const instructors = ref<{ id: string; name: string; worker_type: 'contractor' | 'employee'; zelle_contact: string; is_active: boolean }[]>([])
 const logs = ref<LessonRow[]>([])
 const allAdjustments = ref<any[]>([])
@@ -409,7 +421,7 @@ function openPay(r: Row) { payingId.value = r.id; Object.assign(payForm, { metho
 async function copy(text: string) { try { await navigator.clipboard.writeText(text); notice.value = 'Copied.' } catch { notice.value = text } }
 
 async function recordPayment(r: Row) {
-  error.value = ''; notice.value = ''; saving.value = true
+  error.value = ''; notice.value = ''; lastPaid.value = null; saving.value = true
   try {
     const { data, error: err } = await supabase.rpc('owner_record_payment', {
       p_instructor: r.id, p_through: through.value, p_method: payForm.method, p_reference: payForm.reference.trim() || null,
@@ -419,6 +431,7 @@ async function recordPayment(r: Row) {
     notice.value = `Recorded ${money((data as any).netPaidCents)} paid to ${r.name}.`
     payingId.value = ''
     await loadAll()
+    lastPaid.value = payments.value.filter((x) => x.instructor_id === r.id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] ?? null
   } catch (e: any) { error.value = e?.message ?? 'Could not record the payment' } finally { saving.value = false }
 }
 
