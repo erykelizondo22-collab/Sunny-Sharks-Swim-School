@@ -99,8 +99,9 @@ export const useAuthStore = defineStore('auth', () => {
   async function signOut() {
     loading.value = true
     try {
-      const { error } = await supabase.auth.signOut()
-      if (error) throw error
+      // scope 'local': signing out here must not end the login on the owner's other phones/computers
+      // Even if the server says the session is already gone, clear it here so the person is not stuck "signed in"
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined)
       user.value = null
       session.value = null
     } finally {
