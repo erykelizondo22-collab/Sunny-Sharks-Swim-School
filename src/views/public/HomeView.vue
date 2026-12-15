@@ -243,7 +243,6 @@ const zones = [
   { id: 'pembroke_pines', name: 'Pembroke Pines' },
   { id: 'miramar', name: 'Miramar' },
   { id: 'pompano_beach', name: 'Pompano Beach' },
-  { id: 'boca_raton', name: 'Boca Raton' },
   { id: 'fort_lauderdale', name: 'Fort Lauderdale' },
   { id: 'hollywood', name: 'Hollywood' },
   { id: 'davie', name: 'Davie' },
