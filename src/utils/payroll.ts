@@ -39,7 +39,7 @@ export function downloadCsv(filename: string, rows: (string | number)[][]) {
 import { addDays } from '@/utils/format'
 
 /** How often you pay. `anchor_date` is the first day of any one real pay period (e.g. a Monday). */
-export interface PaySchedule { frequency: 'weekly' | 'biweekly' | 'semimonthly' | 'monthly'; anchor_date: string }
+export interface PaySchedule { frequency: 'weekly' | 'biweekly' | 'semimonthly' | 'monthly'; anchor_date: string; payday_lag_days?: number }
 
 /** Last day of the most recent pay period that finished BEFORE `today` (so it is safe to pay in full). */
 export function lastPeriodEnd(s: PaySchedule, today: string): string {
@@ -52,4 +52,15 @@ export function lastPeriodEnd(s: PaySchedule, today: string): string {
   const daysSince = Math.floor((Date.UTC(y, m - 1, d) - Date.UTC(ay, am - 1, ad)) / 86400000)
   const periodsStarted = Math.floor(daysSince / span)          // index of the period containing today (may be negative before the anchor)
   return addDays(s.anchor_date, periodsStarted * span - 1)
+}
+
+/** Next payday on or after `today` for weekly/biweekly schedules: pay date = period end + payday_lag_days. */
+export function nextPayday(s: PaySchedule, today: string): { payDate: string; periodEnd: string } | null {
+  if (s.frequency !== 'weekly' && s.frequency !== 'biweekly') return null
+  const span = s.frequency === 'biweekly' ? 14 : 7
+  const lag = s.payday_lag_days ?? 0
+  let end = lastPeriodEnd(s, today)
+  let pay = addDays(end, lag)
+  while (pay < today) { end = addDays(end, span); pay = addDays(end, lag) }
+  return { payDate: pay, periodEnd: end }
 }

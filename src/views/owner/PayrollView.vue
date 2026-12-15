@@ -19,6 +19,7 @@
     <template v-else>
       <!-- RUN PAYROLL -->
       <section v-show="tab === 'run'">
+        <p v-if="nextPay" class="mb-3 text-sm text-gray-700">Next payday: <strong>{{ shortDate(nextPay.payDate) }}</strong>. It pays everything earned through <strong>{{ shortDate(nextPay.periodEnd) }}</strong>.</p>
         <div class="flex flex-wrap items-end gap-3 mb-5">
           <div><label class="label" for="py-through">Pay everything earned through</label><input id="py-through" v-model="through" type="date" class="input" @change="recalc" /></div>
           <button type="button" class="btn-outline px-4 py-3" @click="useLastPeriod">End of last {{ schedule.frequency === 'weekly' ? 'week' : schedule.frequency === 'biweekly' ? 'pay period' : schedule.frequency === 'semimonthly' ? 'pay period' : 'month' }}</button>
@@ -173,7 +174,8 @@
             <div class="grid sm:grid-cols-2 gap-4">
               <div><label class="label" for="ps-f">How often you pay</label>
                 <select id="ps-f" v-model="settings.frequency" class="input"><option value="weekly">Weekly</option><option value="biweekly">Every two weeks</option><option value="semimonthly">Twice a month (1st–15th, 16th–end)</option><option value="monthly">Monthly</option></select></div>
-              <div v-if="settings.frequency === 'weekly' || settings.frequency === 'biweekly'"><label class="label" for="ps-a">First day of any one pay period</label><input id="ps-a" v-model="settings.anchor_date" type="date" class="input" /><p class="text-xs text-gray-500 mt-1">For example a Monday. Used to work out where each period starts and ends.</p></div>
+              <div v-if="settings.frequency === 'weekly' || settings.frequency === 'biweekly'"><label class="label" for="ps-a">First day of any one pay period</label><input id="ps-a" v-model="settings.anchor_date" type="date" class="input" /><p class="text-xs text-gray-500 mt-1">Used to work out where each period starts and ends.</p></div>
+              <div v-if="settings.frequency === 'weekly' || settings.frequency === 'biweekly'"><label class="label" for="ps-l">Days from period end to payday</label><input id="ps-l" v-model.number="settings.payday_lag_days" type="number" min="0" max="30" class="input" /><p class="text-xs text-gray-500 mt-1">7 means each period closes a week before you pay.</p></div>
             </div>
           </div>
 
@@ -241,7 +243,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { supabase } from '@/utils/supabase'
 import { addDays, dateET, fmtDate, fmtDateTime, label, money, todayET } from '@/utils/format'
-import { PAY_METHODS, downloadCsv, lastPeriodEnd, methodLabel, type PayEstimate, type PaySchedule } from '@/utils/payroll'
+import { PAY_METHODS, downloadCsv, lastPeriodEnd, methodLabel, nextPayday, type PayEstimate, type PaySchedule } from '@/utils/payroll'
 import { buildReceiptHtml, buildYearStatementHtml, openDoc, type DocContext } from '@/utils/payDocs'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 
@@ -283,11 +285,12 @@ const logs = ref<LessonRow[]>([])
 const allAdjustments = ref<any[]>([])
 const payments = ref<any[]>([])
 const rows = ref<Row[]>([])
+const nextPay = computed(() => nextPayday(schedule, todayET()))
 const schedule = reactive<PaySchedule>({ frequency: 'weekly', anchor_date: '2026-01-05' })
 const through = ref(todayET())
 const payingId = ref('')
 const payForm = reactive({ method: 'zelle', reference: '', date: todayET(), notes: '' })
-const settings = reactive<any>({ frequency: 'weekly', anchor_date: '2026-01-05', mileage_taxable: false, contractor: {}, employee: {}, pay: { pay_gaps: true, unpaid_break_minutes: 30, min_wage: 15, overtime_after_hours: 40 } })
+const settings = reactive<any>({ payday_lag_days: 0, frequency: 'weekly', anchor_date: '2026-01-05', mileage_taxable: false, contractor: {}, employee: {}, pay: { pay_gaps: true, unpaid_break_minutes: 30, min_wage: 15, overtime_after_hours: 40 } })
 interface Level { id: string; name: string; hourly_rate_cents: number; travel_rate_cents: number; dollars: number; travel: number }
 const levels = ref<Level[]>([])
 const newLevel = reactive({ name: '', dollars: 20, travel: 15 })
@@ -379,12 +382,12 @@ async function loadAll() {
     allAdjustments.value = ad.data ?? []
     payments.value = pm.data ?? []
     const s: any = st.data?.settings ?? {}
-    Object.assign(settings, { frequency: s.frequency ?? 'weekly', anchor_date: s.anchor_date ?? '2026-01-05', mileage_taxable: !!s.mileage_taxable })
+    Object.assign(settings, { frequency: s.frequency ?? 'weekly', anchor_date: s.anchor_date ?? '2026-01-05', mileage_taxable: !!s.mileage_taxable, payday_lag_days: s.payday_lag_days ?? 0 })
     settings.contractor = { se_tax_pct: 15.3, se_taxable_pct: 92.35, federal_income_pct: 12, state_income_pct: 0, ...(s.contractor ?? {}) }
     settings.employee = { social_security_pct: 6.2, medicare_pct: 1.45, federal_withholding_pct: 10, state_withholding_pct: 0, employer_fica_pct: 7.65, employer_unemployment_pct: 0, ...(s.employee ?? {}) }
     settings.pay = { pay_gaps: s.pay?.pay_gaps !== false, unpaid_break_minutes: s.pay?.unpaid_break_minutes ?? 30, min_wage: (s.pay?.min_wage_cents ?? 1500) / 100, overtime_after_hours: s.pay?.overtime_after_hours ?? 40 }
     await reloadLevels()
-    schedule.frequency = settings.frequency; schedule.anchor_date = settings.anchor_date
+    schedule.frequency = settings.frequency; schedule.anchor_date = settings.anchor_date; schedule.payday_lag_days = settings.payday_lag_days
     through.value = lastPeriodEnd(schedule, todayET())
     await recalc()
   } catch (e: any) {
@@ -501,7 +504,7 @@ async function saveSettings() {
   }
   try {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(settings.anchor_date)) throw new Error('Choose the first day of a pay period.')
-    const value = { frequency: settings.frequency, anchor_date: settings.anchor_date, payday_lag_days: 2, mileage_taxable: !!settings.mileage_taxable, contractor: clean(settings.contractor, 'Contractor rates'), employee: clean(settings.employee, 'Employee rates'), pay: { pay_gaps: !!settings.pay.pay_gaps, unpaid_break_minutes: Math.max(0, Math.round(Number(settings.pay.unpaid_break_minutes) || 0)), min_wage_cents: Math.round((Number(settings.pay.min_wage) || 0) * 100), overtime_after_hours: Math.max(1, Number(settings.pay.overtime_after_hours) || 40) } }
+    const value = { frequency: settings.frequency, anchor_date: settings.anchor_date, payday_lag_days: Math.max(0, Math.round(Number(settings.payday_lag_days) || 0)), mileage_taxable: !!settings.mileage_taxable, contractor: clean(settings.contractor, 'Contractor rates'), employee: clean(settings.employee, 'Employee rates'), pay: { pay_gaps: !!settings.pay.pay_gaps, unpaid_break_minutes: Math.max(0, Math.round(Number(settings.pay.unpaid_break_minutes) || 0)), min_wage_cents: Math.round((Number(settings.pay.min_wage) || 0) * 100), overtime_after_hours: Math.max(1, Number(settings.pay.overtime_after_hours) || 40) } }
     saving.value = true
     const { error: err } = await supabase.from('payroll_settings').upsert({ id: true, settings: value })
     if (err) throw err
