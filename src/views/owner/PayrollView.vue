@@ -31,7 +31,7 @@
           <article v-for="r in rows" :key="r.id" class="card p-5">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h2 class="font-semibold text-lg">{{ r.name }} <span class="badge-primary ml-1">{{ r.worker_type === 'contractor' ? '1099 contractor' : 'W-2 employee' }}</span></h2>
+                <h2 class="font-semibold text-lg"><button type="button" class="hover:underline text-left" :aria-label="`See ${r.name}'s pay details`" @click="openDetail(r.id)">{{ r.name }}</button> <span class="badge-primary ml-1">{{ r.worker_type === 'contractor' ? '1099 contractor' : 'W-2 employee' }}</span></h2>
                 <p class="text-sm text-gray-500">{{ r.lessons.length }} lesson{{ r.lessons.length === 1 ? '' : 's' }} · {{ r.adjustments.length }} adjustment{{ r.adjustments.length === 1 ? '' : 's' }} to pay</p>
               </div>
               <div class="text-right">
@@ -142,7 +142,7 @@
             <thead class="bg-gray-50 text-left text-gray-600"><tr><th class="p-3">Paid</th><th class="p-3">Instructor</th><th class="p-3">Period</th><th class="p-3 text-right">Lessons</th><th class="p-3 text-right">Before taxes</th><th class="p-3 text-right">Withheld</th><th class="p-3 text-right">Set-aside (est.)</th><th class="p-3 text-right">Sent</th><th class="p-3">How</th><th class="p-3"></th></tr></thead>
             <tbody>
               <tr v-for="p in shownPayments" :key="p.id" class="border-t border-gray-100">
-                <td class="p-3">{{ fmtDate(p.paid_at) }}</td><td class="p-3 font-medium">{{ nameOf(p.instructor_id) }}</td>
+                <td class="p-3">{{ fmtDate(p.paid_at) }}</td><td class="p-3 font-medium"><button type="button" class="hover:underline text-left" @click="openDetail(p.instructor_id)">{{ nameOf(p.instructor_id) }}</button></td>
                 <td class="p-3 text-gray-600">{{ shortDate(p.period_start) }} – {{ shortDate(p.period_end) }}</td><td class="p-3 text-right">{{ p.lessons_count }}</td>
                 <td class="p-3 text-right">{{ money(p.wages_cents + p.mileage_cents + p.adjustments_cents) }}</td><td class="p-3 text-right">{{ money(p.withheld_cents) }}</td><td class="p-3 text-right">{{ money(p.set_aside_cents) }}</td>
                 <td class="p-3 text-right font-semibold">{{ money(p.net_paid_cents) }}</td>
@@ -159,12 +159,57 @@
           <table class="w-full text-sm">
             <thead class="bg-gray-50 text-left text-gray-600"><tr><th class="p-3">Instructor</th><th class="p-3">Type</th><th class="p-3 text-right">Total sent</th><th class="p-3 text-right">Taxable pay</th><th class="p-3 text-right">Withheld</th><th class="p-3 text-right">Employer taxes (est.)</th></tr></thead>
             <tbody>
-              <tr v-for="t in yearTotals" :key="t.id" class="border-t border-gray-100"><td class="p-3 font-medium">{{ t.name }}<button type="button" class="block text-xs font-normal text-primary hover:underline" @click="openYearStatement(t.id)">Year statement</button></td><td class="p-3">{{ t.type === 'contractor' ? '1099' : 'W-2' }}</td><td class="p-3 text-right font-semibold">{{ money(t.net) }}</td><td class="p-3 text-right">{{ money(t.taxable) }}</td><td class="p-3 text-right">{{ money(t.withheld) }}</td><td class="p-3 text-right">{{ money(t.employer) }}</td></tr>
+              <tr v-for="t in yearTotals" :key="t.id" class="border-t border-gray-100"><td class="p-3 font-medium"><button type="button" class="hover:underline text-left" @click="openDetail(t.id)">{{ t.name }}</button><button type="button" class="block text-xs font-normal text-primary hover:underline" @click="openYearStatement(t.id)">Year statement</button></td><td class="p-3">{{ t.type === 'contractor' ? '1099' : 'W-2' }}</td><td class="p-3 text-right font-semibold">{{ money(t.net) }}</td><td class="p-3 text-right">{{ money(t.taxable) }}</td><td class="p-3 text-right">{{ money(t.withheld) }}</td><td class="p-3 text-right">{{ money(t.employer) }}</td></tr>
               <tr v-if="!yearTotals.length"><td colspan="6" class="p-4 text-gray-500">Nothing yet.</td></tr>
             </tbody>
           </table>
         </div>
       </section>
+
+
+      <!-- INSTRUCTOR PAY DETAILS -->
+      <div v-if="detail" class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" @click.self="closeDetail">
+        <div class="card w-full max-w-2xl my-8 p-6 bg-white" role="dialog" aria-modal="true" :aria-label="`${detail.name} pay details`">
+          <div class="flex items-start justify-between gap-3">
+            <div><h2 class="text-xl font-bold">{{ detail.name }}</h2><p class="text-sm text-gray-500">{{ detail.type === 'contractor' ? '1099 contractor' : 'W-2 employee' }}<span v-if="detail.zelle"> · Zelle: {{ detail.zelle }}</span></p></div>
+            <button ref="detailClose" type="button" class="btn-outline px-3 py-1" @click="closeDetail">Close</button>
+          </div>
+
+          <h3 class="font-semibold mt-5">Upcoming payment</h3>
+          <p v-if="detail.payDate" class="text-sm text-gray-600">Payday <strong>{{ shortDate(detail.payDate) }}</strong> · covers lessons through {{ shortDate(detail.periodEnd) }}</p>
+          <p v-if="detailBusy" class="text-sm text-gray-500 mt-2">Working it out…</p>
+          <p v-else-if="!detail.upLessons && !detail.upAdj" class="text-sm text-gray-600 mt-2">Nothing to pay for this period yet.</p>
+          <dl v-else class="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
+            <div><dt class="text-gray-500">Lessons</dt><dd class="font-semibold">{{ detail.upLessons }}</dd></div>
+            <div><dt class="text-gray-500">Before taxes</dt><dd class="font-semibold">{{ detailUp ? money(detailUp.grossCents) : '—' }}</dd></div>
+            <div v-if="detail.type === 'employee'"><dt class="text-gray-500">Withheld (est.)</dt><dd class="font-semibold">{{ detailUp ? money(detailUp.withheldCents) : '—' }}</dd></div>
+            <div v-if="detail.type === 'contractor'"><dt class="text-gray-500">They set aside (est.)</dt><dd class="font-semibold">{{ detailUp ? money(detailUp.setAsideCents) : '—' }}</dd></div>
+            <div><dt class="text-gray-500">You send</dt><dd class="font-semibold text-lg">{{ detailUp ? money(detailUp.netPaidCents) : '—' }}</dd></div>
+          </dl>
+          <p v-if="detail.laterLessons" class="text-xs text-gray-500 mt-2">Also earned after that date, paid on a later payday: {{ detail.laterLessons }} lesson{{ detail.laterLessons === 1 ? '' : 's' }} ({{ money(detail.laterPay) }} before taxes).</p>
+
+          <h3 class="font-semibold mt-5">{{ detail.year }} so far</h3>
+          <dl class="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
+            <div><dt class="text-gray-500">Payments</dt><dd class="font-semibold">{{ detail.ytdCount }}</dd></div>
+            <div><dt class="text-gray-500">Lessons paid</dt><dd class="font-semibold">{{ detail.ytdLessons }}</dd></div>
+            <div><dt class="text-gray-500">Before taxes</dt><dd class="font-semibold">{{ money(detail.ytdGross) }}</dd></div>
+            <div><dt class="text-gray-500">Taxable pay</dt><dd class="font-semibold">{{ money(detail.ytdTaxable) }}</dd></div>
+            <div v-if="detail.type === 'employee'"><dt class="text-gray-500">Withheld</dt><dd class="font-semibold">{{ money(detail.ytdWithheld) }}</dd></div>
+            <div v-if="detail.type === 'employee'"><dt class="text-gray-500">Your employer taxes (est.)</dt><dd class="font-semibold">{{ money(detail.ytdEmployer) }}</dd></div>
+            <div><dt class="text-gray-500">Total sent</dt><dd class="font-semibold">{{ money(detail.ytdNet) }}</dd></div>
+          </dl>
+          <p v-if="detail.lastPaid" class="text-xs text-gray-500 mt-2">Last paid {{ fmtDate(detail.lastPaid) }}.</p>
+
+          <div class="mt-5 flex items-center justify-between"><h3 class="font-semibold">Recent payments</h3><button type="button" class="text-sm text-primary hover:underline" @click="openYearStatement(detail.id)">Year statement</button></div>
+          <p v-if="!detail.recent.length" class="text-sm text-gray-600 mt-1">No payments yet.</p>
+          <ul v-else class="mt-1 divide-y divide-gray-100 text-sm">
+            <li v-for="p in detail.recent" :key="p.id" class="py-2 flex flex-wrap items-center justify-between gap-2">
+              <span>{{ fmtDate(p.paid_at) }} <span class="text-gray-500">· {{ shortDate(p.period_start) }} – {{ shortDate(p.period_end) }} · {{ methodLabel(p.method) }}</span></span>
+              <span><strong>{{ money(p.net_paid_cents) }}</strong> <button type="button" class="ml-2 text-xs text-primary hover:underline" @click="openReceipt(p)">Receipt</button></span>
+            </li>
+          </ul>
+        </div>
+      </div>
 
       <!-- SETTINGS -->
       <section v-show="tab === 'settings'" class="max-w-3xl">
@@ -240,7 +285,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { supabase } from '@/utils/supabase'
 import { addDays, dateET, fmtDate, fmtDateTime, label, money, todayET } from '@/utils/format'
 import { PAY_METHODS, downloadCsv, lastPeriodEnd, methodLabel, nextPayday, type PayEstimate, type PaySchedule } from '@/utils/payroll'
@@ -361,6 +406,54 @@ const yearTotals = computed(() => {
   }
   return [...m.values()].sort((a, b) => a.name.localeCompare(b.name))
 })
+
+
+// ---- Instructor pay details (click a name) ----
+const detailId = ref('')
+const detailUp = ref<PayEstimate | null>(null)
+const detailBusy = ref(false)
+const detailClose = ref<HTMLButtonElement | null>(null)
+const detail = computed(() => {
+  const i = instructors.value.find((x) => x.id === detailId.value)
+  if (!i) return null
+  const np = nextPay.value
+  const periodEnd = np?.periodEnd ?? through.value
+  const mine = logs.value.filter((l) => l.instructor_id === i.id)
+  const up = mine.filter((l) => lessonDate(l) <= periodEnd)
+  const later = mine.filter((l) => lessonDate(l) > periodEnd)
+  const upAdj = allAdjustments.value.filter((a) => a.instructor_id === i.id && a.effective_date <= periodEnd)
+  const year = todayET().slice(0, 4)
+  const pays = payments.value.filter((p) => p.instructor_id === i.id)
+  const ytd = pays.filter((p) => String(p.paid_at).slice(0, 4) === year)
+  const sum = (f: (p: any) => number) => ytd.reduce((n, p) => n + f(p), 0)
+  return {
+    id: i.id, name: i.name, type: i.worker_type, zelle: i.zelle_contact, year, payDate: np?.payDate ?? '', periodEnd,
+    upLessons: up.length, upAdj: upAdj.length, laterLessons: later.length, laterPay: later.reduce((n, l) => n + (l.instructor_pay_cents ?? 0) + (l.mileage_pay_cents ?? 0), 0),
+    ytdCount: ytd.length, ytdLessons: sum((p) => p.lessons_count), ytdGross: sum((p) => p.wages_cents + p.mileage_cents + p.adjustments_cents), ytdTaxable: sum((p) => p.taxable_cents),
+    ytdWithheld: sum((p) => p.withheld_cents), ytdEmployer: sum((p) => p.employer_cost_cents), ytdNet: sum((p) => p.net_paid_cents),
+    lastPaid: pays[0]?.paid_at ?? '', recent: pays.slice(0, 6),
+    _up: up, _adj: upAdj,
+  }
+})
+async function openDetail(id: string) {
+  detailId.value = id; detailUp.value = null
+  nextTick(() => detailClose.value?.focus())
+  const d = detail.value
+  if (!d || (!d._up.length && !d._adj.length)) return
+  detailBusy.value = true
+  try {
+    const wages = d._up.reduce((n, l) => n + (l.instructor_pay_cents ?? 0), 0)
+    const mileage = d._up.reduce((n, l) => n + (l.mileage_pay_cents ?? 0), 0)
+    const taxAdj = d._adj.filter((a) => a.taxable).reduce((n, a) => n + a.amount_cents, 0)
+    const nonAdj = d._adj.filter((a) => !a.taxable).reduce((n, a) => n + a.amount_cents, 0)
+    const { data, error: err } = await supabase.rpc('payroll_estimate', { p_instructor: id, p_wages: wages, p_mileage: mileage, p_taxable_adj: taxAdj, p_nontaxable_adj: nonAdj })
+    if (!err && detailId.value === id) detailUp.value = data as PayEstimate
+  } finally { detailBusy.value = false }
+}
+const closeDetail = () => { detailId.value = ''; detailUp.value = null }
+const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape' && detailId.value) closeDetail() }
+onMounted(() => window.addEventListener('keydown', onEsc))
+onUnmounted(() => window.removeEventListener('keydown', onEsc))
 
 const lessonChanged = (l: LessonRow) => dollarsToCents(l.pay_text) !== l.instructor_pay_cents || dollarsToCents(l.mile_text) !== l.mileage_pay_cents
 const toText = (c: number) => (c / 100).toFixed(2)
