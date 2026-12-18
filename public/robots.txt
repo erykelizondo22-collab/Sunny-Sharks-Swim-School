@@ -7,4 +7,4 @@ Disallow: /login
 Disallow: /register
 Disallow: /join/
 
-Sitemap: https://sunnysharks.com/sitemap.xml
+Sitemap: https://www.sunnysharks.com/sitemap.xml

@@ -257,7 +257,7 @@ watchEffect(() => {
 })
 
 onMounted(() => {
-  setPageMeta({ path: '/' })
+  setPageMeta({ path: '/', title: 'Private Swim Lessons at Your Pool in Broward & Orlando | Sunny Sharks', description: 'One-on-one swim lessons at your own pool in Pembroke Pines, Weston, Miramar, Fort Lauderdale, Kissimmee and more. From $60 a lesson. Book now for Feb 1.' })
   siteConfigStore.fetchConfig().catch(() => {})
   siteConfigStore.fetchInstructors().catch(() => {})
   siteConfigStore.fetchZones().catch(() => {})

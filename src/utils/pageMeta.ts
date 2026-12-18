@@ -1,6 +1,6 @@
 // Per-page browser title, description, canonical link and structured data.
 // Public pages call setPageMeta(); the router resets it on every navigation (see router/index.ts).
-export const SITE_URL = 'https://sunnysharks.com'
+export const SITE_URL = 'https://www.sunnysharks.com'
 
 function metaTag(attr: 'name' | 'property', key: string): HTMLMetaElement {
   let m = document.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null
