@@ -65,6 +65,7 @@ const OwnerPayroll = () => import('@/views/owner/PayrollView.vue')
 const OwnerPayouts = () => import('@/views/owner/PayoutsView.vue')
 const OwnerClients = () => import('@/views/owner/ClientsView.vue')
 const OwnerWaivers = () => import('@/views/owner/WaiversView.vue')
+const OwnerCrm = () => import('@/views/owner/CrmView.vue')
 const OwnerReferrals = () => import('@/views/owner/ReferralsView.vue')
 const ClientWaiver = () => import('@/views/client/WaiverView.vue')
 const OwnerInstructors = () => import('@/views/owner/InstructorsView.vue')
@@ -165,6 +166,7 @@ const routes = [
       { path: 'our-instructors', component: OwnerOurInstructors, name: 'owner-our-instructors' },
       { path: 'dispatch', redirect: '/owner/routes' },
       { path: 'groups', component: OwnerGroups, name: 'owner-groups' },
+      { path: 'crm', component: OwnerCrm, name: 'owner-crm' },
       { path: 'payroll', component: OwnerPayroll, name: 'owner-payroll' },
       { path: 'payouts', component: OwnerPayouts, name: 'owner-payouts' },
       { path: 'clients', component: OwnerClients, name: 'owner-clients' },

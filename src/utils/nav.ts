@@ -62,6 +62,7 @@ export const OWNER_NAV: NavSet = {
     { to: '/owner/instructors', label: 'Instructors', icon: I.user },
     { to: '/owner/our-instructors', label: 'About page instructors', icon: I.users },
     { to: '/owner/waivers', label: 'Waivers & Fees', icon: I.shield },
+    { to: '/owner/crm', label: 'CRM', icon: I.users },
     { to: '/owner/referrals', label: 'Referrals', icon: I.users },
     { to: '/owner/reviews', label: 'Photo Reviews', icon: I.clipboard },
     { to: '/owner/pools', label: 'Pools & Hiring', icon: I.users },
