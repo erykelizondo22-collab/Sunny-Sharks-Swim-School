@@ -90,11 +90,11 @@ async function loadPackages() {
 async function handlePurchase(pkg: { id: string }) {
   checkoutError.value = null
   if (!authStore.isAuthenticated) {
-    router.push({ name: 'login', query: { redirect: '/packages' } })
+    router.push({ name: 'register', query: { redirect: '/packages' } })
     return
   }
   if (authStore.userRole !== 'client') {
-    checkoutError.value = 'Only client accounts can buy lesson packages.'
+    checkoutError.value = `You are signed in with ${authStore.userRole === 'owner' ? 'the owner' : 'an instructor'} account. Sign out and create or use a client account to buy lessons.`
     return
   }
   if (pkg.id === 'group_8') {

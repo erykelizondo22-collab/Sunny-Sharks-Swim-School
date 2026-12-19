@@ -40,7 +40,7 @@
     </form>
 
     <p v-if="!checkEmail" class="mt-6 text-center text-sm text-gray-600">
-      Already have an account? <router-link to="/login" class="text-primary hover:underline font-medium">Sign in</router-link>
+      Already have an account? <router-link :to="{ name: 'login', query: typeof route.query.redirect === 'string' ? { redirect: route.query.redirect } : {} }" class="text-primary hover:underline font-medium">Sign in</router-link>
     </p>
   </div>
 </template>

@@ -25,7 +25,7 @@
     <div class="mt-6 text-center text-sm text-gray-600 space-y-2">
       <InstallApp class="text-left" />
       <p><router-link to="/forgot-password" class="text-primary hover:underline">Forgot your password?</router-link></p>
-      <p>New here? <router-link to="/register" class="text-primary hover:underline font-medium">Create an account</router-link></p>
+      <p>New here? <router-link :to="{ name: 'register', query: typeof route.query.redirect === 'string' ? { redirect: route.query.redirect } : {} }" class="text-primary hover:underline font-medium">Create an account</router-link></p>
     </div>
   </div>
 </template>
