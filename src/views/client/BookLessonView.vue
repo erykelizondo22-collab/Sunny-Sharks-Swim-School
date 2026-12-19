@@ -190,7 +190,8 @@ const minDate = computed(() => {
   const byLead = addDays(todayET(), cfg.lead)
   return cfg.openFrom && cfg.openFrom > byLead ? cfg.openFrom : byLead
 })
-const maxDate = computed(() => addDays(todayET(), cfg.horizon))
+// The booking window runs from the later of today and the day lessons start
+const maxDate = computed(() => { const t = todayET(); return addDays(cfg.openFrom && cfg.openFrom > t ? cfg.openFrom : t, cfg.horizon) })
 const mode = ref<'weekly' | 'once'>('weekly')
 interface Pick { weekday: number; date: string; slot: string | null }
 const picks = ref<Pick[]>([])
