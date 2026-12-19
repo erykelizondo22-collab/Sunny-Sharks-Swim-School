@@ -27,32 +27,32 @@
 
       <form v-if="editing" class="card p-6 mb-6 space-y-4" @submit.prevent="saveAddress">
         <div class="grid sm:grid-cols-2 gap-4">
-          <div><label class="label" for="ad-l">Label</label><input id="ad-l" v-model="form.label" class="input" placeholder="Home pool" required /></div>
+          <div><label class="label" for="pool-label">Label</label><input id="pool-label" v-model="form.label" class="input" placeholder="Home pool" required /></div>
           <div>
-            <label class="label" for="ad-t">Pool type</label>
-            <select id="ad-t" v-model="form.pool_type" class="input"><option value="residential">Residential</option><option value="community">Community / HOA</option><option value="other">Other</option></select>
+            <label class="label" for="pool-type">Pool type</label>
+            <select id="pool-type" v-model="form.pool_type" class="input"><option value="residential">Residential</option><option value="community">Community / HOA</option><option value="other">Other</option></select>
           </div>
         </div>
-        <div><label class="label" for="ad-1">Street address</label><input id="ad-1" v-model="form.address_line1" class="input" autocomplete="address-line1" required /></div>
-        <div><label class="label" for="ad-2">Apt / unit (optional)</label><input id="ad-2" v-model="form.address_line2" class="input" autocomplete="address-line2" /></div>
+        <div><label class="label" for="pool-street">Street address</label><input id="pool-street" v-model="form.address_line1" class="input" required /></div>
+        <div><label class="label" for="pool-unit">Apt / unit (optional)</label><input id="pool-unit" v-model="form.address_line2" class="input" /></div>
         <div class="grid sm:grid-cols-3 gap-4">
-          <div><label class="label" for="ad-c">City</label><input id="ad-c" v-model="form.city" class="input" required /></div>
-          <div><label class="label" for="ad-z">ZIP</label><input id="ad-z" v-model="form.zip_code" class="input" inputmode="numeric" maxlength="5" pattern="\d{5}" required @input="onZip" @change="onZip" @blur="onZip" /></div>
+          <div><label class="label" for="pool-city">City</label><input id="pool-city" v-model="form.city" class="input" required /></div>
+          <div><label class="label" for="pool-zip">ZIP</label><input id="pool-zip" v-model="form.zip_code" class="input" inputmode="numeric" maxlength="5" pattern="\d{5}" required @input="onZip" @change="onZip" @blur="onZip" /></div>
           <div>
-            <label class="label" for="ad-zone">Service zone</label>
-            <select id="ad-zone" v-model="form.zone_id" class="input">
+            <label class="label" for="pool-zone">Service zone</label>
+            <select id="pool-zone" v-model="form.zone_id" class="input">
               <option value="" disabled>Filled in from your ZIP</option>
               <option v-for="z in zones" :key="z.id" :value="z.id">{{ z.display_name }}</option>
             </select>
           </div>
         </div>
         <div class="grid sm:grid-cols-2 gap-4">
-          <div><label class="label" for="ad-g">Gate code (optional)</label><input id="ad-g" v-model="form.gate_code" class="input" /></div>
-          <div><label class="label" for="ad-pk">Parking notes (optional)</label><input id="ad-pk" v-model="form.parking_notes" class="input" /></div>
+          <div><label class="label" for="pool-gate">Gate code (optional)</label><input id="pool-gate" v-model="form.gate_code" class="input" /></div>
+          <div><label class="label" for="pool-parking">Parking notes (optional)</label><input id="pool-parking" v-model="form.parking_notes" class="input" /></div>
         </div>
         <p v-if="zipNote" class="text-sm" :class="zipOk ? 'text-green-700' : 'text-yellow-800'" role="status">{{ zipNote }}</p>
         <label class="flex items-center gap-2"><input v-model="form.is_primary" type="checkbox" class="w-4 h-4" /> Use as my main address</label>
-        <p v-if="error" id="addr-error" class="text-red-600 font-medium" role="alert">{{ error }}</p>
+        <p v-if="error" id="pool-form-error" class="text-red-600 font-medium" role="alert">{{ error }}</p>
         <div class="flex gap-3">
           <button class="btn-primary" :disabled="savingAddress">{{ savingAddress ? 'Saving…' : 'Save address' }}</button>
           <button type="button" class="btn-ghost" @click="editing = false">Cancel</button>
@@ -133,7 +133,7 @@ function edit(a: any) { Object.assign(form, blank(), { ...a, address_line2: a.ad
 
 async function scrollToError() {
   await nextTick()
-  document.getElementById('addr-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  document.getElementById('pool-form-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
 
 async function saveAddress() {
