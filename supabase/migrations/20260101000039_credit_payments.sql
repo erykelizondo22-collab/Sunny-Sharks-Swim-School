@@ -88,3 +88,6 @@ BEGIN
 END; $$;
 REVOKE ALL ON FUNCTION public.owner_mark_credit_unpaid(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.owner_mark_credit_unpaid(UUID) TO authenticated;
+
+-- Pin the trigger function's search_path (Supabase security advisor)
+ALTER FUNCTION public.credit_payment_defaults() SET search_path = public;
