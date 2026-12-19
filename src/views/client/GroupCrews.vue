@@ -1,11 +1,15 @@
 <template>
-  <section class="mt-12 border-t border-gray-200 pt-8">
-    <h2 class="text-2xl font-bold">Book a group lesson</h2>
-    <p class="text-gray-600 max-w-2xl mt-1">
-      A group lesson is 4 kids together for 30 minutes, at one family's pool. Each child uses one lesson from their own Group package.
-      Toddlers (3 and under) swim with toddlers. Kids 4 and up swim with kids at the same skill level, and they can come from different families.
-      The lesson is only scheduled once all 4 spots are filled.
+  <section>
+    <p class="text-gray-600 max-w-2xl">
+      A group lesson is 4 kids together for 30 minutes at one family's pool. Toddlers (3 and under) swim with toddlers.
+      Kids 4 and up swim with kids at the same skill level, and they can come from different families.
     </p>
+    <ol class="text-sm text-gray-700 mt-3 max-w-2xl list-decimal pl-5 space-y-1">
+      <li>The host starts a group and adds their kids. Joining is free.</li>
+      <li>Other families join with the group code and add their kids.</li>
+      <li>Once all 4 spots are filled, each family pays for its own kids ({{ price }} per child for 8 lessons).</li>
+      <li>When all 4 have paid, the host picks a time.</li>
+    </ol>
 
     <p v-if="error" class="text-red-600 mt-4" role="alert">{{ error }}</p>
     <p v-if="notice" class="text-green-700 mt-4" role="status">{{ notice }}</p>
@@ -30,24 +34,15 @@
           <label class="label" for="crew-code">Group code</label>
           <input id="crew-code" v-model="joinCode" class="input uppercase" maxlength="6" required />
         </div>
-        <div class="grid sm:grid-cols-2 gap-3">
-          <div>
-            <label class="label" for="crew-sw">Child</label>
-            <select id="crew-sw" v-model="joinSwimmer" class="input" required>
-              <option value="" disabled>Choose a child</option>
-              <option v-for="s in freeSwimmers" :key="s.id" :value="s.id">{{ s.nickname }}</option>
-            </select>
-          </div>
-          <div>
-            <label class="label" for="crew-cr">Group package</label>
-            <select id="crew-cr" v-model="joinCredit" class="input" required>
-              <option value="" disabled>Choose a package</option>
-              <option v-for="c in freeCredits" :key="c.id" :value="c.id">{{ c.remaining_lessons }} lessons left</option>
-            </select>
-          </div>
+        <div>
+          <label class="label" for="crew-sw">Child</label>
+          <select id="crew-sw" v-model="joinSwimmer" class="input" required>
+            <option value="" disabled>Choose a child</option>
+            <option v-for="s in freeSwimmers" :key="s.id" :value="s.id">{{ s.nickname }}</option>
+          </select>
         </div>
-        <p v-if="!freeCredits.length" class="text-sm text-amber-800">You need a paid Group package for each child. Use “Pay my share” above to get one.</p>
-        <button class="btn-outline" :disabled="busy || !joinSwimmer || !joinCredit">Join group</button>
+        <p v-if="!freeSwimmers.length" class="text-sm text-gray-600">Add a swimmer on the Swimmers page first (and sign their waiver).</p>
+        <button class="btn-outline" :disabled="busy || !joinSwimmer">Join group</button>
       </form>
     </div>
 
@@ -58,7 +53,9 @@
       <li v-for="c in crews" :key="c.id" class="card p-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-semibold text-lg">{{ c.is_host ? 'Your group' : `${c.host_name}'s group` }} · {{ c.city }}</h3>
-          <span :class="c.members.length === 4 ? 'badge-success' : 'badge-warning'">{{ c.members.length }} of 4 kids</span>
+          <span :class="c.members.length < 4 ? 'badge-warning' : paidCount(c) === 4 ? 'badge-success' : 'badge-warning'">
+            {{ c.members.length < 4 ? `${c.members.length} of 4 kids` : paidCount(c) === 4 ? 'All paid' : `${paidCount(c)} of 4 paid` }}
+          </span>
         </div>
         <p class="text-sm text-gray-600 mt-1">
           Group code: <strong class="font-mono tracking-widest">{{ c.code }}</strong>. Share it with other families so their kids can join.
@@ -67,15 +64,24 @@
 
         <ul class="mt-3 divide-y">
           <li v-for="m in c.members" :key="m.id" class="py-2 flex items-center justify-between gap-3">
-            <span>{{ m.nickname }}<span v-if="m.mine" class="text-gray-500"> (yours)</span>
-              <span class="text-sm text-gray-500"> · {{ m.lessons_left }} lessons left</span></span>
-            <button v-if="m.mine || c.is_host" type="button" class="btn-ghost px-3 py-1 text-sm text-red-600" :disabled="busy" @click="removeMember(c, m)">
-              {{ m.mine ? 'Leave' : 'Remove' }}
-            </button>
+            <span>{{ m.nickname }}<span v-if="m.mine" class="text-gray-500"> (yours)</span></span>
+            <span class="flex flex-wrap items-center gap-2">
+              <template v-if="c.members.length === 4">
+                <span v-if="m.paid" class="badge-success">Paid</span>
+                <button v-else-if="m.mine" type="button" class="btn-primary px-4 py-1.5 text-sm" :disabled="busy" @click="pay(m)">Pay {{ money(m.amount_cents) }}</button>
+                <span v-else class="badge-warning">Not paid yet</span>
+              </template>
+              <button v-if="(m.mine || c.is_host) && !m.paid" type="button" class="btn-ghost px-3 py-1 text-sm text-red-600" :disabled="busy" @click="removeMember(c, m)">
+                {{ m.mine ? 'Leave' : 'Remove' }}
+              </button>
+            </span>
           </li>
         </ul>
 
-        <div v-if="c.members.length < 4 && freeSwimmers.length && freeCredits.length" class="mt-4 flex flex-wrap items-end gap-3 border-t border-gray-100 pt-4">
+        <p v-if="c.members.length < 4" class="text-sm text-gray-600 mt-3">Waiting for {{ 4 - c.members.length }} more kid{{ 4 - c.members.length === 1 ? '' : 's' }}. Nobody pays until all 4 spots are filled.</p>
+        <p v-else-if="paidCount(c) < 4" class="text-sm text-gray-600 mt-3">All 4 spots are filled. Each family pays for its own kids. The lesson can be booked once all 4 have paid.</p>
+
+        <div v-if="c.members.length < 4 && freeSwimmers.length" class="mt-4 flex flex-wrap items-end gap-3 border-t border-gray-100 pt-4">
           <div>
             <label class="label" :for="`add-sw-${c.id}`">Add one of your kids</label>
             <select :id="`add-sw-${c.id}`" v-model="addSwimmer[c.id]" class="input">
@@ -94,7 +100,7 @@
           <p class="text-xs text-gray-500 mt-1">To move a group lesson, contact us. If one family cancels, the other kids still swim.</p>
         </div>
 
-        <div v-if="c.is_host && c.members.length === 4" class="mt-4 border-t border-gray-100 pt-4">
+        <div v-if="c.is_host && paidCount(c) === 4" class="mt-4 border-t border-gray-100 pt-4">
           <p class="font-medium mb-2">Pick a time for the next group lesson</p>
           <div class="flex flex-wrap items-end gap-3">
             <div>
@@ -112,8 +118,7 @@
             <button type="button" class="btn-primary px-5 py-3" :disabled="busy || !pick[c.id].time" @click="book(c)">Book group lesson</button>
           </div>
         </div>
-        <p v-else-if="c.is_host" class="text-sm text-gray-600 mt-4">You can pick a time as soon as all 4 spots are filled.</p>
-        <p v-else-if="c.members.length === 4" class="text-sm text-gray-600 mt-4">All 4 spots are filled. {{ c.host_name }} will pick the time.</p>
+        <p v-else-if="!c.is_host && paidCount(c) === 4" class="text-sm text-gray-600 mt-4">Everyone has paid. {{ c.host_name }} will pick the time.</p>
 
         <button v-if="c.is_host" type="button" class="btn-ghost px-3 py-1 text-sm text-red-600 mt-4" :disabled="busy" @click="closeCrew(c)">Close this group</button>
       </li>
@@ -123,16 +128,15 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { supabase } from '@/utils/supabase'
+import { supabase, createCheckout } from '@/utils/supabase'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
 const crews = ref<any[]>([])
 const addresses = ref<any[]>([])
 const swimmers = ref<any[]>([])
-const credits = ref<any[]>([])
+const price = ref('$280')
 const usedSwimmerIds = ref<Set<string>>(new Set())
-const usedCreditIds = ref<Set<string>>(new Set())
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
@@ -140,31 +144,30 @@ const notice = ref('')
 const newAddress = ref('')
 const joinCode = ref('')
 const joinSwimmer = ref('')
-const joinCredit = ref('')
 const addSwimmer = reactive<Record<string, string>>({})
 const pick = reactive<Record<string, { date: string; time: string; slots: { iso: string; label: string }[]; loading: boolean }>>({})
 
 const today = new Date().toISOString().slice(0, 10)
 const freeSwimmers = computed(() => swimmers.value.filter((s) => !usedSwimmerIds.value.has(s.id)))
-const freeCredits = computed(() => credits.value.filter((c) => !usedCreditIds.value.has(c.id) && c.payment_status !== 'unpaid'))
+const paidCount = (c: any) => c.members.filter((m: any) => m.paid).length
+const money = (cents: number | null) => `$${((cents ?? 28000) / 100).toFixed(0)}`
 const fmt = (iso: string) => new Date(iso).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })
 
 async function load() {
   const uid = auth.user?.id
-  const [c, a, s, cr, mem] = await Promise.all([
+  const [c, a, s, mem, pk] = await Promise.all([
     supabase.rpc('my_crews'),
     supabase.from('client_addresses').select('id, label, city').eq('is_active', true).order('created_at'),
     supabase.from('swimmers').select('id, nickname').eq('is_active', true).order('created_at'),
-    supabase.from('client_credits').select('id, remaining_lessons, payment_status').eq('package_id', 'group_8').eq('is_active', true).gt('remaining_lessons', 0).order('purchased_at'),
-    supabase.from('group_crew_members').select('swimmer_id, credit_id').eq('client_id', uid ?? ''),
+    supabase.from('group_crew_members').select('swimmer_id').eq('client_id', uid ?? ''),
+    supabase.from('packages').select('price_cents').eq('id', 'group_8').maybeSingle(),
   ])
   if (c.error) error.value = c.error.message
   crews.value = (c.data as any[]) ?? []
   addresses.value = a.data ?? []
   swimmers.value = s.data ?? []
-  credits.value = cr.data ?? []
+  if (pk.data?.price_cents) price.value = `$${(pk.data.price_cents / 100).toFixed(0)}`
   usedSwimmerIds.value = new Set((mem.data ?? []).map((m: any) => m.swimmer_id))
-  usedCreditIds.value = new Set((mem.data ?? []).map((m: any) => m.credit_id))
   for (const x of crews.value) if (!pick[x.id]) pick[x.id] = { date: '', time: '', slots: [], loading: false }
   loading.value = false
 }
@@ -178,29 +181,26 @@ const create = () => run(async () => {
   const { error: e } = await supabase.rpc('create_group_crew', { p_address: newAddress.value })
   if (e) throw e
   newAddress.value = ''
-  notice.value = 'Group started. Add your child below, then share the code with other families.'
+  notice.value = 'Group started. Add your kids below, then share the code with other families. Nobody pays until all 4 spots are filled.'
   await load()
 })
 
 async function addToCode(code: string, swimmer: string) {
-  const credit = freeCredits.value[0]?.id
-  if (!credit) throw new Error('You need a paid Group package for each child.')
-  const { error: e } = await supabase.rpc('crew_add_swimmer', { p_code: code, p_swimmer: swimmer, p_credit: credit })
+  const { error: e } = await supabase.rpc('crew_add_swimmer', { p_code: code, p_swimmer: swimmer })
   if (e) throw e
 }
 
 const joinWithCode = () => run(async () => {
-  const { error: e } = await supabase.rpc('crew_add_swimmer', { p_code: joinCode.value, p_swimmer: joinSwimmer.value, p_credit: joinCredit.value })
-  if (e) throw e
-  joinCode.value = ''; joinSwimmer.value = ''; joinCredit.value = ''
-  notice.value = 'You joined the group.'
+  await addToCode(joinCode.value, joinSwimmer.value)
+  joinCode.value = ''; joinSwimmer.value = ''
+  notice.value = 'You joined the group. You will be asked to pay once all 4 spots are filled.'
   await load()
 })
 
 const addMine = (c: any) => run(async () => {
   await addToCode(c.code, addSwimmer[c.id])
   addSwimmer[c.id] = ''
-  notice.value = 'Added to the group.'
+  notice.value = 'Added to the group. Payment opens once all 4 spots are filled.'
   await load()
 })
 
@@ -231,6 +231,15 @@ async function loadSlots(c: any) {
   p.slots = ((data ?? []) as any[]).map((r) => ({ iso: new Date(r.slot_start).toISOString(), label: new Date(r.slot_start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }) }))
   p.time = p.slots[0]?.iso ?? ''
 }
+
+const pay = (m: any) => run(async () => {
+  const { checkoutUrl } = await createCheckout({
+    creditId: m.credit_id,
+    successUrl: window.location.origin + '/checkout/success',
+    cancelUrl: window.location.origin + '/client/groups',
+  })
+  window.location.href = checkoutUrl
+})
 
 const book = (c: any) => run(async () => {
   const { error: e } = await supabase.rpc('book_group_lesson', { p_crew: c.id, p_start: pick[c.id].time })

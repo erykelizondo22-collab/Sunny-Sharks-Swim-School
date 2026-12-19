@@ -27,6 +27,7 @@ Deno.serve(async (req) => {
     // "Pay now" on a package the owner already added: charge exactly that package. The webhook then marks it
     // paid instead of creating a second one. Only the family it belongs to can pay it, and only while it is unpaid.
     let credit: { id: string; package_id: string; amount_cents: number | null } | null = null;
+    let crewCredit = false;
     if (creditId) {
       const { data: c, error: cErr } = await supabase
         .from('client_credits')
@@ -43,6 +44,7 @@ Deno.serve(async (req) => {
       }
       if (groupId) return errorResponse('Group lessons are paid from inside a group', 400);
       credit = c;
+      crewCredit = !!(c as any).metadata?.crew_id;
       packageId = c.package_id;
     }
 
@@ -71,7 +73,7 @@ Deno.serve(async (req) => {
       if (member.paid) return errorResponse('You have already paid your share', 400);
       const gp = (member as any).lesson_groups?.package_id;
       if (gp !== pkg.id) return errorResponse('Wrong package for this group', 400);
-    } else if (pkg.id === 'group_8') {
+    } else if (pkg.id === 'group_8' && !crewCredit) {
       return errorResponse('Group lessons are paid from inside a group', 400);
     }
 
