@@ -20,9 +20,15 @@
         <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <div v-for="c in store.dashboard.credits" :key="c.id" class="card p-6">
             <p class="font-medium">{{ c.packageName }}</p>
-            <p class="text-3xl font-bold text-primary mt-2">{{ c.remainingLessons }}<span class="text-base text-gray-500 font-normal"> / {{ c.totalLessons }} left</span></p>
+            <p class="text-3xl font-bold text-primary mt-2">{{ Math.max(0, c.remainingLessons - (heldByCredit[c.id] ?? 0)) }}<span class="text-base text-gray-500 font-normal"> / {{ c.totalLessons }} left to book</span></p>
+            <p v-if="heldByCredit[c.id]" class="text-sm text-gray-500 mt-1">{{ heldByCredit[c.id] }} already booked</p>
             <p v-if="c.expiresAt" class="text-sm text-gray-500 mt-1">Expires {{ formatDate(c.expiresAt) }}</p>
           </div>
+          <router-link to="/client/bookings" class="card p-6 block border-yellow-300 bg-yellow-50/50">
+            <p class="font-medium">Pending lessons</p>
+            <p class="text-3xl font-bold text-yellow-800 mt-2">{{ pendingCount }}<span class="text-base text-gray-500 font-normal"> booked</span></p>
+            <p class="text-sm text-gray-600 mt-1">{{ pendingCount ? (nextPending ? `Next: ${formatDateTime(nextPending)}` : '') : 'Nothing booked yet.' }}</p>
+          </router-link>
         </div>
       </section>
 
@@ -71,7 +77,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { supabase } from '@/utils/supabase'
 import { useClientStore } from '@/stores/client'
 import { useAuthStore } from '@/stores/auth'
 
@@ -86,7 +93,21 @@ const formatDate = (iso: string) =>
 const formatDateTime = (iso: string) =>
   new Date(iso).toLocaleString('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
+// Lessons already booked and not yet taught. Each one holds a credit from the moment it is booked.
+const heldByCredit = ref<Record<string, number>>({})
+const pendingCount = ref(0)
+const nextPending = ref<string | null>(null)
+async function loadPending() {
+  const { data } = await supabase.from('bookings').select('credit_id, scheduled_start').in('status', ['pending', 'confirmed']).gte('scheduled_end', new Date().toISOString()).order('scheduled_start')
+  const m: Record<string, number> = {}
+  for (const b of data ?? []) m[(b as any).credit_id] = (m[(b as any).credit_id] ?? 0) + 1
+  heldByCredit.value = m
+  pendingCount.value = (data ?? []).length
+  nextPending.value = (data ?? [])[0]?.scheduled_start ?? null
+}
+
 onMounted(() => {
   store.fetchDashboard().catch(() => {})
+  loadPending().catch(() => {})
 })
 </script>

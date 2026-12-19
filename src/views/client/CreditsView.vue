@@ -12,9 +12,16 @@
     <p v-if="loading" class="text-gray-500">Loading…</p>
 
     <div v-else>
-      <div class="card p-6 mb-8 max-w-sm">
-        <p class="text-sm text-gray-500">Total lessons remaining</p>
-        <p class="text-4xl font-bold text-primary">{{ totalRemaining }}</p>
+      <div class="grid sm:grid-cols-2 gap-4 mb-8 max-w-xl">
+        <div class="card p-6">
+          <p class="text-sm text-gray-500">Lessons left to book</p>
+          <p class="text-4xl font-bold text-primary">{{ leftToBook }}</p>
+        </div>
+        <router-link to="/client/bookings" class="card p-6 block border-yellow-300 bg-yellow-50/50">
+          <p class="text-sm text-gray-500">Pending lessons</p>
+          <p class="text-4xl font-bold text-yellow-800">{{ pendingTotal }}</p>
+          <p class="text-xs text-gray-500 mt-1">Booked, not taught yet</p>
+        </router-link>
       </div>
 
       <p v-if="!credits.length" class="text-gray-600">No credits yet. <router-link to="/packages" class="text-primary hover:underline">Choose a package</router-link> to get started.</p>
@@ -31,10 +38,10 @@
           <div class="mt-3 h-2 rounded-full bg-gray-100 overflow-hidden" role="progressbar" :aria-valuenow="c.total_lessons - c.remaining_lessons" aria-valuemin="0" :aria-valuemax="c.total_lessons">
             <div class="h-full bg-primary" :style="{ width: `${c.total_lessons ? ((c.total_lessons - c.remaining_lessons) / c.total_lessons) * 100 : 0}%` }"></div>
           </div>
-          <p class="text-sm mt-2"><strong>{{ c.remaining_lessons }}</strong> of {{ c.total_lessons }} lessons left</p>
+          <p class="text-sm mt-2"><strong>{{ Math.max(0, c.remaining_lessons - (held[c.id] ?? 0)) }}</strong> of {{ c.total_lessons }} lessons left to book<span v-if="held[c.id]" class="text-gray-500"> · {{ held[c.id] }} booked</span></p>
         </li>
       </ul>
-      <router-link v-if="totalRemaining > 0" to="/client/book" class="btn-outline mt-8 inline-flex">Book a lesson</router-link>
+      <router-link v-if="leftToBook > 0" to="/client/book" class="btn-outline mt-8 inline-flex">Book a lesson</router-link>
       <p class="mt-6 text-sm text-gray-600">Know a family that wants swim lessons? <router-link to="/client/refer" class="text-primary hover:underline font-medium">Refer a friend and earn a free lesson</router-link>.</p>
     </div>
   </div>
@@ -51,13 +58,18 @@ const loading = ref(true)
 const error = ref('')
 
 const isExpired = (c: any) => !!c.expires_at && new Date(c.expires_at) < new Date()
+const held = ref<Record<string, number>>({})
+const pendingTotal = computed(() => Object.values(held.value).reduce((n, x) => n + x, 0))
 const totalRemaining = computed(() => credits.value.filter((c) => !isExpired(c)).reduce((n, c) => n + c.remaining_lessons, 0))
+const leftToBook = computed(() => credits.value.filter((c) => !isExpired(c)).reduce((n, c) => n + Math.max(0, c.remaining_lessons - (held.value[c.id] ?? 0)), 0))
 
 onMounted(async () => {
-  const [c, p] = await Promise.all([
+  const [c, p, hb] = await Promise.all([
     supabase.from('client_credits').select('*').order('purchased_at', { ascending: false }),
     supabase.from('packages').select('id, name'),
+    supabase.from('bookings').select('credit_id').in('status', ['pending', 'confirmed']).gte('scheduled_end', new Date().toISOString()),
   ])
+  for (const b of hb.data ?? []) held.value[(b as any).credit_id] = (held.value[(b as any).credit_id] ?? 0) + 1
   if (c.error) error.value = c.error.message
   credits.value = c.data ?? []
   names.value = Object.fromEntries((p.data ?? []).map((x: any) => [x.id, x.name]))
