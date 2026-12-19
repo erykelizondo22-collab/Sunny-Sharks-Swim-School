@@ -35,16 +35,9 @@
         </div>
         <div><label class="label" for="pool-street">Street address</label><input id="pool-street" v-model="form.address_line1" class="input" required /></div>
         <div><label class="label" for="pool-unit">Apt / unit (optional)</label><input id="pool-unit" v-model="form.address_line2" class="input" /></div>
-        <div class="grid sm:grid-cols-3 gap-4">
+        <div class="grid sm:grid-cols-2 gap-4">
           <div><label class="label" for="pool-city">City</label><input id="pool-city" v-model="form.city" class="input" required /></div>
           <div><label class="label" for="pool-zip">ZIP</label><input id="pool-zip" v-model="form.zip_code" class="input" inputmode="numeric" maxlength="5" pattern="\d{5}" required @input="onZip" @change="onZip" @blur="onZip" /></div>
-          <div>
-            <label class="label" for="pool-zone">Service zone</label>
-            <select id="pool-zone" v-model="form.zone_id" class="input">
-              <option value="" disabled>Filled in from your ZIP</option>
-              <option v-for="z in zones" :key="z.id" :value="z.id">{{ z.display_name }}</option>
-            </select>
-          </div>
         </div>
         <div class="grid sm:grid-cols-2 gap-4">
           <div><label class="label" for="pool-gate">Gate code (optional)</label><input id="pool-gate" v-model="form.gate_code" class="input" /></div>
@@ -125,7 +118,7 @@ function onZip() {
   if (!found.length) { zipOk.value = false; zipNote.value = 'We don’t serve this ZIP code yet, so lessons can’t be booked there. Contact us and we’ll tell you when we reach your area.'; return }
   const byCity = found.find((z) => z.display_name.toLowerCase() === String(form.city).trim().toLowerCase())
   if (found.length === 1 || !found.some((z) => z.id === form.zone_id)) form.zone_id = (byCity ?? found[0]).id
-  zipNote.value = `We serve this ZIP (${found.map((z) => z.display_name).join(', ')}).`
+  zipNote.value = `Good news, we serve ${(byCity ?? found[0]).display_name}.`
 }
 
 function startNew() { Object.assign(form, blank(), { is_primary: !addresses.value.length }); editing.value = true }
