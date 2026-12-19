@@ -36,6 +36,14 @@ async function verifyStripeSignature(payload: string, header: string, secret: st
   return signatures.some((s) => safeEqual(s, expected));
 }
 
+// Bank payments (ACH) confirm days later. While one is pending, mark the package "processing" so it cannot be paid twice.
+async function setProcessing(admin: ReturnType<typeof getServiceRoleClient>, creditId: string, on: boolean) {
+  const { data } = await admin.from('client_credits').select('metadata').eq('id', creditId).maybeSingle();
+  const md: Record<string, unknown> = { ...((data?.metadata as Record<string, unknown>) ?? {}) };
+  if (on) md.payment_processing = true; else delete md.payment_processing;
+  await admin.from('client_credits').update({ metadata: md }).eq('id', creditId);
+}
+
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
 
@@ -57,12 +65,21 @@ Deno.serve(async (req) => {
   try {
     const event = JSON.parse(payload);
 
+    if (event.type === 'checkout.session.async_payment_failed') {
+      const cid = event.data.object?.metadata?.credit_id;
+      if (cid) await setProcessing(getServiceRoleClient(), cid, false);
+      return new Response(JSON.stringify({ received: true }), { status: 200 });
+    }
+
     if (
       event.type === 'checkout.session.completed' ||
       event.type === 'checkout.session.async_payment_succeeded'
     ) {
       const session = event.data.object;
       if (session.payment_status !== 'paid') {
+        if (event.type === 'checkout.session.completed' && session.metadata?.credit_id) {
+          await setProcessing(getServiceRoleClient(), session.metadata.credit_id, true);
+        }
         return new Response(JSON.stringify({ received: true, skipped: 'unpaid' }), { status: 200 });
       }
 
@@ -95,6 +112,7 @@ Deno.serve(async (req) => {
           .select('id');
         if (payErr && payErr.code !== '23505') throw payErr;
         if (paid && paid.length > 0) {
+          await setProcessing(admin, creditId, false);
           return new Response(JSON.stringify({ received: true, credit: paid[0].id }), { status: 200 });
         }
         // Not updated: already paid (a retry of this same event) or paid another way. Continue; the insert below

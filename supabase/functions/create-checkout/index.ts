@@ -30,13 +30,16 @@ Deno.serve(async (req) => {
     if (creditId) {
       const { data: c, error: cErr } = await supabase
         .from('client_credits')
-        .select('id, client_id, package_id, payment_status, amount_cents, is_active')
+        .select('id, client_id, package_id, payment_status, amount_cents, is_active, metadata')
         .eq('id', creditId)
         .maybeSingle();
       if (cErr) throw cErr;
       if (!c || c.client_id !== auth.userId) return errorResponse('Package not found', 404);
       if (c.payment_status !== 'unpaid' || c.is_active === false) {
         return errorResponse('This package is already paid or is no longer waiting for payment', 400);
+      }
+      if ((c as any).metadata?.payment_processing) {
+        return errorResponse('Your bank payment is still processing. Your lessons unlock as soon as it clears.', 400);
       }
       if (groupId) return errorResponse('Group lessons are paid from inside a group', 400);
       credit = c;
@@ -102,31 +105,37 @@ Deno.serve(async (req) => {
         }
       : { 'line_items[0][price]': pkg.stripe_price_id };
 
-    const sessionRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${stripeSecret}`,
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: new URLSearchParams({
-        'mode': 'payment',
-        // Card only (includes Apple Pay and Google Pay): the cheapest option. Buy-now-pay-later options like Klarna
-        // cost the school noticeably more per sale, so they are not offered.
-        'allowed_payment_method_types[0]': 'card',
-        'customer_email': buyerEmail,
-        'client_reference_id': auth.userId,
-        ...priceFields,
-        'line_items[0][quantity]': '1',
-        'success_url': successUrl,
-        'cancel_url': cancelUrl,
-        'metadata[client_id]': auth.userId,
-        'metadata[package_id]': pkg.id,
-        ...(groupId ? { 'metadata[group_id]': String(groupId) } : {}),
-        ...(credit ? { 'metadata[credit_id]': credit.id } : {}),
-      }),
-    });
-
-    const session = await sessionRes.json();
+    const baseParams: Record<string, string> = {
+      'mode': 'payment',
+      'customer_email': buyerEmail,
+      'client_reference_id': auth.userId,
+      ...priceFields,
+      'line_items[0][quantity]': '1',
+      'success_url': successUrl,
+      'cancel_url': cancelUrl,
+      'metadata[client_id]': auth.userId,
+      'metadata[package_id]': pkg.id,
+      ...(groupId ? { 'metadata[group_id]': String(groupId) } : {}),
+      ...(credit ? { 'metadata[credit_id]': credit.id } : {}),
+    };
+    // Only the cheapest ways to pay: card (includes Apple Pay and Google Pay) and bank account (ACH, 0.8% capped at $5).
+    // Buy-now-pay-later options like Klarna cost the school more per sale, so they are not offered.
+    const createSession = (methods: string[]) => {
+      const params = new URLSearchParams(baseParams);
+      methods.forEach((m, i) => params.append(`allowed_payment_method_types[${i}]`, m));
+      return fetch('https://api.stripe.com/v1/checkout/sessions', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${stripeSecret}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: params,
+      });
+    };
+    let sessionRes = await createSession(['card', 'us_bank_account']);
+    let session = await sessionRes.json();
+    // If bank payments are not switched on in the Stripe account, fall back to card only instead of failing checkout.
+    if (!sessionRes.ok && /us_bank_account|bank account|payment method/i.test(session.error?.message ?? '')) {
+      sessionRes = await createSession(['card']);
+      session = await sessionRes.json();
+    }
     if (!sessionRes.ok) throw new Error(session.error?.message ?? 'Stripe error');
 
     // NOTE: credits are NOT created here. They are created by the stripe-webhook
