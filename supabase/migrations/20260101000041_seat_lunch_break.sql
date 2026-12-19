@@ -7,3 +7,4 @@ ALTER TABLE public.seats ADD CONSTRAINT seats_lunch_minutes_check CHECK (lunch_m
 -- save_seat(): atomic seat save that refuses changes that would leave booked lessons outside the seat's hours, zones or active status.
 -- max_booking_days set to 60 (applied via the database connector).
 -- booking_horizon_end(): the booking window runs max_booking_days from the later of today and bookings_open_from; get_open_slots, slots_ok and guard_booking_insert use it.
+-- book_lesson_block(): books one 30-minute lesson per swimmer back to back in the same seat, all or nothing (siblings at one address).

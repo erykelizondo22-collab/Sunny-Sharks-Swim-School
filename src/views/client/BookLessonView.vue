@@ -23,12 +23,14 @@
           <button type="button" role="radio" :aria-checked="mode === 'once'" class="rounded-lg border px-4 py-3 text-sm font-medium"
             :class="mode === 'once' ? 'border-primary bg-primary text-white' : 'border-gray-300 hover:border-primary'" @click="setMode('once')">One lesson</button>
         </div>
-        <div>
-          <label class="label" for="bk-sw">Swimmer</label>
-          <select id="bk-sw" v-model="form.swimmerId" class="input" required>
-            <option v-for="s in swimmers" :key="s.id" :value="s.id">{{ s.nickname }}</option>
-          </select>
-        </div>
+        <fieldset v-if="swimmers.length > 1">
+          <legend class="label">Who is swimming?</legend>
+          <div class="flex flex-wrap gap-x-5 gap-y-2">
+            <label v-for="s in swimmers" :key="s.id" class="flex items-center gap-2 text-sm"><input v-model="form.swimmerIds" type="checkbox" class="w-4 h-4" :value="s.id" /> {{ s.nickname }}</label>
+          </div>
+          <p v-if="kids > 1" class="text-xs text-gray-500 mt-1">Lessons are back to back, {{ LESSON_MINUTES }} minutes each, with the same instructor: {{ selected.map((x) => x.nickname).join(', then ') }}.</p>
+        </fieldset>
+        <p v-else-if="swimmers.length === 1" class="text-sm text-gray-600">Swimmer: <strong>{{ swimmers[0].nickname }}</strong></p>
         <div>
           <label class="label" for="bk-ad">Pool</label>
           <select id="bk-ad" v-model="form.addressId" class="input" required>
@@ -84,7 +86,7 @@
                 <select id="bk-n" v-model.number="weeks" class="input" required>
                   <option v-for="n in weekOptions" :key="n" :value="n">{{ n }} {{ n === 1 ? 'week' : 'weeks' }}</option>
                 </select>
-                <p class="text-xs text-gray-500 mt-1">One lesson credit per lesson. You have {{ chosenAvailable }} available.</p>
+                <p class="text-xs text-gray-500 mt-1">One credit per lesson<template v-if="kids > 1"> (so {{ kids }} per visit)</template>. You have {{ chosenAvailable }} available.</p>
               </div>
             </div>
             <fieldset v-for="(p, idx) in picks" :key="idx" class="rounded-lg border border-gray-200 p-4 space-y-3">
@@ -127,7 +129,7 @@
           </div>
 
           <div v-if="mode === 'weekly' && plan.length" class="rounded-lg bg-gray-50 border border-gray-200 p-4 text-sm">
-            <p class="font-semibold mb-2">Your {{ planOk.length }} lesson{{ planOk.length === 1 ? '' : 's' }}: {{ pickSummary }}</p>
+            <p class="font-semibold mb-2">Your {{ planOk.length * kids }} lesson{{ planOk.length * kids === 1 ? '' : 's' }}<template v-if="kids > 1"> ({{ planOk.length }} visits, {{ kids }} swimmers each)</template>: {{ pickSummary }}</p>
             <ul class="flex flex-wrap gap-x-4 gap-y-1">
               <li v-for="p in plan" :key="p.iso" :class="p.ok ? '' : 'text-gray-400 line-through'">{{ shortDate(p.date) }} {{ clockOf(p.iso) }}<span v-if="!p.ok"> (not available)</span></li>
             </ul>
@@ -138,13 +140,13 @@
             <p>The time you pick is reserved right away. We confirm your instructor before the first lesson. Lessons are {{ LESSON_MINUTES }} minutes; you can change a lesson up to {{ cutoff }} hours before it starts. You’re never charged for a lesson that doesn’t happen.</p>
           </div>
 
-          <p v-if="needsWaiver" class="text-amber-900 bg-amber-50 border border-amber-300 rounded p-3" role="alert">This swimmer needs a signed liability waiver before lessons can be booked. <router-link :to="`/client/waiver?swimmer=${form.swimmerId}`" class="underline font-medium">Sign the waiver</router-link></p>
+          <p v-if="needsWaiver" class="text-amber-900 bg-amber-50 border border-amber-300 rounded p-3" role="alert">{{ kids > 1 ? 'A selected swimmer needs' : 'This swimmer needs' }} a signed liability waiver before lessons can be booked. <router-link :to="`/client/waiver?swimmer=${missingWaiver}`" class="underline font-medium">Sign the waiver</router-link></p>
           <p v-if="error" class="text-red-600" role="alert">{{ error }}</p>
           <p v-if="success" class="text-green-700" role="status">
             {{ doneCount > 1 ? `${doneCount} lessons booked!` : 'Lesson booked!' }}
             <router-link to="/client/bookings" class="underline font-medium">View my bookings</router-link>
           </p>
-          <button class="btn-primary w-full" :disabled="needsWaiver || submitting || (mode === 'once' ? !form.slot : (!allPicked || !planOk.length))">{{ submitting ? 'Booking…' : mode === 'weekly' ? `Book ${planOk.length || ''} lesson${planOk.length === 1 ? '' : 's'}` : 'Book this time' }}</button>
+          <button class="btn-primary w-full" :disabled="needsWaiver || submitting || !kids || (mode === 'once' ? !form.slot : (!allPicked || !planOk.length))">{{ submitting ? 'Booking…' : mode === 'weekly' ? `Book ${planOk.length * kids || ''} lesson${planOk.length * kids === 1 ? '' : 's'}` : 'Book this time' }}</button>
         </template>
       </form>
     </template>
@@ -199,7 +201,11 @@ const perWeek = ref(1)
 const weeks = ref(4)
 const doneCount = ref(0)
 const showAll = ref(false)
-const form = reactive<{ swimmerId: string; addressId: string; creditId: string; date: string; slot: string | null }>({ swimmerId: '', addressId: '', creditId: '', date: '', slot: null })
+const form = reactive<{ swimmerIds: string[]; addressId: string; creditId: string; date: string; slot: string | null }>({ swimmerIds: [], addressId: '', creditId: '', date: '', slot: null })
+// Everyone selected is booked back to back, in the order they are listed
+const selected = computed(() => swimmers.value.filter((x) => form.swimmerIds.includes(x.id)))
+const kids = computed(() => selected.value.length)
+const blockMinutes = computed(() => LESSON_MINUTES * Math.max(1, kids.value))
 
 // Open times from the next ~month, grouped by date
 const byDate = ref<Record<string, Slot[]>>({})
@@ -223,16 +229,17 @@ const isMain = (s: Slot) => s.best || s.minute % 15 === 0
 const shown = computed(() => (showAll.value ? daySlots.value : daySlots.value.filter(isMain)))
 const hiddenCount = computed(() => daySlots.value.length - daySlots.value.filter(isMain).length)
 
-const maxPerWeek = computed(() => Math.max(1, Math.min(MAX_PER_WEEK, openWeekdays.value.length, chosenAvailable.value)))
+const maxPerWeek = computed(() => Math.max(1, Math.min(MAX_PER_WEEK, openWeekdays.value.length, blocksAvailable.value)))
 const slotsFor = (p: Pick) => { const all = byDate.value[p.date] ?? []; return showAll.value ? all : all.filter(isMain) }
 const hiddenWeekly = computed(() => picks.value.reduce((n, p) => n + (byDate.value[p.date] ?? []).filter((x) => !isMain(x)).length, 0))
 const allPicked = computed(() => picks.value.length > 0 && picks.value.every((p) => !!p.slot))
 const pickSummary = computed(() => picks.value.filter((p) => p.slot).map((p) => `${WEEKDAYS[p.weekday]}s at ${clockOf(p.slot)}`).join(' and '))
 const chosenAvailable = computed(() => credits.value.find((c) => c.id === form.creditId)?.available ?? 0)
+const blocksAvailable = computed(() => Math.floor(chosenAvailable.value / Math.max(1, kids.value)))
 const maxWeeks = computed(() => {
   const first = picks.value.map((p) => p.date).sort()[0] || form.date || minDate.value
   const byHorizon = Math.floor((new Date(`${maxDate.value}T12:00:00`).getTime() - new Date(`${first}T12:00:00`).getTime()) / 86400000 / 7) + 1
-  return Math.max(1, Math.min(MAX_WEEKS, Math.floor(chosenAvailable.value / Math.max(1, perWeek.value)), byHorizon))
+  return Math.max(1, Math.min(MAX_WEEKS, Math.floor(blocksAvailable.value / Math.max(1, perWeek.value)), byHorizon))
 })
 const weekOptions = computed(() => Array.from({ length: maxWeeks.value }, (_, i) => i + 1))
 
@@ -253,7 +260,7 @@ const plan = computed(() => {
   }
   return out.sort((x, y) => x.iso.localeCompare(y.iso))
 })
-const planOk = computed(() => plan.value.filter((p) => p.ok).slice(0, chosenAvailable.value))
+const planOk = computed(() => plan.value.filter((p) => p.ok).slice(0, blocksAvailable.value))
 
 function clockParts(iso: string) {
   const [h, m] = new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: TZ, hour12: false }).split(':')
@@ -273,7 +280,7 @@ async function checkPlan() {
     }
   }
   if (!isos.length) return
-  const { data } = await supabase.rpc('slots_ok', { p_address: form.addressId, p_starts: isos, p_minutes: LESSON_MINUTES })
+  const { data } = await supabase.rpc('slots_ok', { p_address: form.addressId, p_starts: isos, p_minutes: blockMinutes.value })
   const m: Record<string, boolean> = {}
   for (const r of (data ?? []) as any[]) m[new Date(r.slot_start).toISOString()] = !!r.ok
   planChecked.value = m
@@ -316,7 +323,7 @@ async function loadRange() {
   if (!form.addressId) return
   loadingSlots.value = true
   const from = minDate.value
-  const { data, error: err } = await supabase.rpc('get_open_slots', { p_address: form.addressId, p_from: from, p_to: addDays(from, 31), p_minutes: LESSON_MINUTES })
+  const { data, error: err } = await supabase.rpc('get_open_slots', { p_address: form.addressId, p_from: from, p_to: addDays(from, 31), p_minutes: blockMinutes.value })
   if (err) error.value = err.message
   const map: Record<string, Slot[]> = {}
   for (const s of toSlots((data ?? []) as any[])) (map[s.date] ??= []).push(s)
@@ -333,14 +340,16 @@ async function loadRange() {
 /** For a single-lesson date outside the loaded month, fetch just that day */
 async function ensureDate() {
   if (!form.date || !form.addressId || byDate.value[form.date] || form.date < minDate.value || form.date > maxDate.value) return
-  const { data } = await supabase.rpc('get_open_slots', { p_address: form.addressId, p_from: form.date, p_to: form.date, p_minutes: LESSON_MINUTES })
+  const { data } = await supabase.rpc('get_open_slots', { p_address: form.addressId, p_from: form.date, p_to: form.date, p_minutes: blockMinutes.value })
   byDate.value = { ...byDate.value, [form.date]: toSlots((data ?? []) as any[]) }
 }
 watch(() => form.addressId, () => { if (!loading.value) loadRange() })
+// More swimmers need a longer open stretch, so the times offered change
+watch(kids, () => { if (!loading.value) { perWeek.value = Math.min(perWeek.value, maxPerWeek.value); loadRange() } })
 
 async function joinWait() {
   waitBusy.value = true; error.value = ''
-  const { error: err } = await supabase.rpc('join_waitlist', { p_address: form.addressId, p_swimmer: form.swimmerId || null, p_weekdays: waitDays.value, p_note: waitNote.value })
+  const { error: err } = await supabase.rpc('join_waitlist', { p_address: form.addressId, p_swimmer: form.swimmerIds[0] || null, p_weekdays: waitDays.value, p_note: waitNote.value })
   waitBusy.value = false
   if (err) { error.value = err.message; return }
   onWaitlist.value = true
@@ -353,7 +362,8 @@ async function leaveWait() {
 }
 
 const usableCredits = computed(() => credits.value.filter((c) => c.available > 0))
-const needsWaiver = computed(() => !!form.swimmerId && !signedIds.value.has(form.swimmerId))
+const missingWaiver = computed(() => form.swimmerIds.find((id) => !signedIds.value.has(id)) ?? '')
+const needsWaiver = computed(() => !!missingWaiver.value)
 const blockers = computed(() => {
   const out: { text: string; to: string; action: string }[] = []
   if (!swimmers.value.length) out.push({ text: 'Add a swimmer.', to: '/client/swimmers', action: 'Add swimmer' })
@@ -384,7 +394,8 @@ async function load() {
   credits.value = (c.data ?? [])
     .filter((x: any) => !x.expires_at || new Date(x.expires_at) > new Date())
     .map((x: any) => ({ ...x, available: x.remaining_lessons - (held[x.id] ?? 0) }))
-  form.swimmerId = swimmers.value[0]?.id ?? ''
+  form.swimmerIds = form.swimmerIds.filter((id) => swimmers.value.some((x) => x.id === id))
+  if (!form.swimmerIds.length && swimmers.value[0]) form.swimmerIds = [swimmers.value[0].id]
   form.addressId = addresses.value[0]?.id ?? ''
   form.creditId = usableCredits.value[0]?.id ?? ''
   const conf = await supabase.rpc('pool_config')
@@ -407,9 +418,9 @@ async function submit() {
   let ok = 0
   const failed: string[] = []
   for (const iso of starts) {
-    const { error: err } = await supabase.rpc('book_lesson_slot', { p_swimmer: form.swimmerId, p_address: form.addressId, p_credit: form.creditId, p_start: iso, p_minutes: LESSON_MINUTES })
+    const { error: err } = await supabase.rpc('book_lesson_block', { p_swimmers: selected.value.map((x) => x.id), p_address: form.addressId, p_credit: form.creditId, p_start: iso, p_minutes: LESSON_MINUTES })
     if (err) failed.push(`${shortDate(dateOfIso(iso))}: ${err.message}`)
-    else ok++
+    else ok += kids.value
   }
   submitting.value = false
   doneCount.value = ok
