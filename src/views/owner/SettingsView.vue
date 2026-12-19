@@ -41,6 +41,7 @@
           </div>
         </div>
         <label class="flex items-center gap-2"><input v-model="policies.weather_override" type="checkbox" class="w-4 h-4" /> <span>Allow weather holds</span></label>
+        <label class="flex items-start gap-2"><input v-model="holdUnpaid" type="checkbox" class="w-4 h-4 mt-1" @change="saveHold" /> <span>Families can book only after a package is paid<span class="block text-xs text-gray-500">Applies to packages you enter yourself (cash, Zelle). Card purchases, free and referral lessons are never held. Saves right away.</span></span></label>
         <div><label class="label" for="p-w">Weather policy (shown on the About page)</label><textarea id="p-w" v-model="policies.weather_policy" class="input" rows="3" /></div>
         <div class="flex items-center gap-3"><button class="btn-primary px-5 py-2" :disabled="busy === 'policies'">{{ busy === 'policies' ? 'Saving…' : 'Save policies' }}</button><span v-if="ok === 'policies'" class="text-sm text-green-700">Saved</span></div>
       </form>
@@ -69,6 +70,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useSiteConfigStore } from '@/stores/siteConfig'
+import { supabase } from '@/utils/supabase'
 
 const store = useSiteConfigStore()
 const loading = ref(true)
@@ -83,6 +85,12 @@ const SECTION_LABELS: Record<string, string> = {
 const ALL_SECTIONS = Object.keys(SECTION_LABELS)
 
 const branding = ref<any>({ brand_name: '', tagline: '', hero_copy: '', contact_email: '', contact_phone: '', service_area: '', contact_address: '', contact_hours: '', instagram_url: '', facebook_url: '' })
+const holdUnpaid = ref(true)
+async function saveHold() {
+  error.value = ''
+  const { error: err } = await supabase.from('app_settings').upsert({ key: 'hold_unpaid_credits', value: holdUnpaid.value }, { onConflict: 'key' })
+  if (err) { error.value = err.message; holdUnpaid.value = !holdUnpaid.value }
+}
 const policies = ref<any>({ reschedule_cutoff_hours: 24, weather_override: true, late_cancel_fee_cents: 0, weather_policy: '' })
 const layout = ref<{ sections: string[]; visibility: Record<string, boolean> }>({ sections: [], visibility: {} })
 
@@ -129,6 +137,8 @@ const saveLayout = () => persist('layout', { sections: [...layout.value.sections
 
 onMounted(async () => {
   try {
+    const hu = await supabase.from('app_settings').select('value').eq('key', 'hold_unpaid_credits').maybeSingle()
+    if (hu.data) holdUnpaid.value = hu.data.value !== false
     const c = await store.fetchConfig(true)
     branding.value = { ...branding.value, ...(c.branding ?? {}) }
     policies.value = { ...policies.value, ...(c.policies ?? {}) }

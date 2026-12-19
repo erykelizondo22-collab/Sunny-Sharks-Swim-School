@@ -21,6 +21,7 @@
           <div v-for="c in store.dashboard.credits" :key="c.id" class="card p-6">
             <p class="font-medium">{{ c.packageName }}</p>
             <p class="text-3xl font-bold text-primary mt-2">{{ Math.max(0, c.remainingLessons - (heldByCredit[c.id] ?? 0)) }}<span class="text-base text-gray-500 font-normal"> / {{ c.totalLessons }} left to book</span></p>
+            <p v-if="waitingIds.has(c.id)" class="text-sm text-yellow-800 mt-1 font-medium">Waiting for payment. You can book once we receive it.</p>
             <p v-if="heldByCredit[c.id]" class="text-sm text-gray-500 mt-1">{{ heldByCredit[c.id] }} already booked</p>
             <p v-if="c.expiresAt" class="text-sm text-gray-500 mt-1">Expires {{ formatDate(c.expiresAt) }}</p>
           </div>
@@ -96,6 +97,7 @@ const formatDateTime = (iso: string) =>
 // Lessons already booked and not yet taught. Each one holds a credit from the moment it is booked.
 const heldByCredit = ref<Record<string, number>>({})
 const pendingCount = ref(0)
+const waitingIds = ref<Set<string>>(new Set())
 const nextPending = ref<string | null>(null)
 async function loadPending() {
   const { data } = await supabase.from('bookings').select('credit_id, scheduled_start').in('status', ['pending', 'confirmed']).gte('scheduled_end', new Date().toISOString()).order('scheduled_start')
@@ -104,6 +106,11 @@ async function loadPending() {
   heldByCredit.value = m
   pendingCount.value = (data ?? []).length
   nextPending.value = (data ?? [])[0]?.scheduled_start ?? null
+  const hu = await supabase.rpc('credit_needs_payment', { p_credit_status: 'unpaid' })
+  if (hu.data !== false) {
+    const un = await supabase.from('client_credits').select('id').eq('payment_status', 'unpaid')
+    waitingIds.value = new Set((un.data ?? []).map((x: any) => x.id))
+  }
 }
 
 onMounted(() => {

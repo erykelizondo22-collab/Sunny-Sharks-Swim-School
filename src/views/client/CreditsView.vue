@@ -24,6 +24,8 @@
         </router-link>
       </div>
 
+      <p v-if="credits.some(waiting)" class="mb-6 rounded-lg border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-900" role="note">A package is waiting for payment. You can book its lessons as soon as we have received it. Bookings are not guaranteed until your package is paid in full. If payment has not been received, we may release or reassign the times you reserved.</p>
+
       <p v-if="!credits.length" class="text-gray-600">No credits yet. <router-link to="/packages" class="text-primary hover:underline">Choose a package</router-link> to get started.</p>
 
       <ul class="space-y-4">
@@ -32,6 +34,7 @@
             <p class="font-semibold">{{ c.metadata?.source === 'referral' ? 'Free referral lesson' : (names[c.package_id] ?? c.package_id) }}</p>
             <span v-if="isExpired(c)" class="badge-danger">Expired</span>
             <span v-else-if="c.remaining_lessons === 0" class="badge-warning">Used up</span>
+            <span v-else-if="waiting(c)" class="badge-warning">Waiting for payment</span>
             <span v-else class="badge-success">Active</span>
           </div>
           <p class="text-sm text-gray-600 mt-1">{{ c.metadata?.source === 'referral' ? 'Earned' : 'Bought' }} {{ fmtDate(c.purchased_at) }}<span v-if="c.expires_at"> · expires {{ fmtDate(c.expires_at) }}</span></p>
@@ -57,13 +60,17 @@ const names = ref<Record<string, string>>({})
 const loading = ref(true)
 const error = ref('')
 
+const holdUnpaid = ref(true)
+const waiting = (c: any) => holdUnpaid.value && c.payment_status === 'unpaid'
 const isExpired = (c: any) => !!c.expires_at && new Date(c.expires_at) < new Date()
 const held = ref<Record<string, number>>({})
 const pendingTotal = computed(() => Object.values(held.value).reduce((n, x) => n + x, 0))
 const totalRemaining = computed(() => credits.value.filter((c) => !isExpired(c)).reduce((n, c) => n + c.remaining_lessons, 0))
-const leftToBook = computed(() => credits.value.filter((c) => !isExpired(c)).reduce((n, c) => n + Math.max(0, c.remaining_lessons - (held.value[c.id] ?? 0)), 0))
+const leftToBook = computed(() => credits.value.filter((c) => !isExpired(c) && !waiting(c)).reduce((n, c) => n + Math.max(0, c.remaining_lessons - (held.value[c.id] ?? 0)), 0))
 
 onMounted(async () => {
+  const hu = await supabase.rpc('credit_needs_payment', { p_credit_status: 'unpaid' })
+  holdUnpaid.value = hu.data !== false
   const [c, p, hb] = await Promise.all([
     supabase.from('client_credits').select('*').order('purchased_at', { ascending: false }),
     supabase.from('packages').select('id, name'),

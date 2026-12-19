@@ -45,6 +45,8 @@
       <p>The lesson location must be a safe pool you have permission to use. A parent or guardian of a minor swimmer must be present at the property for the whole lesson. We may stop a lesson at any time for safety.</p>
       <h2>Photos and media</h2>
       <p>We do not take or share photos or video of swimmers without your written permission.</p>
+      <h2>Payment and holding your times</h2>
+      <p>Bookings are not guaranteed until your package is paid in full. If payment has not been received, we may release or reassign the times you reserved. Lessons can be booked once your package is paid.</p>
       <h2>Refunds</h2>
       <p>Unused, unexpired credits may be refunded to the original card within 30 days of purchase, less any lessons already taught. After that, credits are not refundable unless we cancel a lesson we cannot reschedule. Contact us to request a refund.</p>
       <h2>Risk and liability</h2>

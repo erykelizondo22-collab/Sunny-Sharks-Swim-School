@@ -8,3 +8,4 @@ ALTER TABLE public.seats ADD CONSTRAINT seats_lunch_minutes_check CHECK (lunch_m
 -- max_booking_days set to 60 (applied via the database connector).
 -- booking_horizon_end(): the booking window runs max_booking_days from the later of today and bookings_open_from; get_open_slots, slots_ok and guard_booking_insert use it.
 -- book_lesson_block(): books one 30-minute lesson per swimmer back to back in the same seat, all or nothing (siblings at one address).
+-- hold_unpaid_credits setting (default true) + credit_needs_payment(): book_lesson_slot / book_lesson_block refuse credits whose payment_status is 'unpaid'.

@@ -137,7 +137,8 @@
 
           <div class="rounded-lg bg-blue-50 border border-blue-200 p-4 text-sm text-blue-900" role="note">
             <p class="font-semibold mb-1">Your time is held for you</p>
-            <p>The time you pick is reserved right away. We confirm your instructor before the first lesson. Lessons are {{ LESSON_MINUTES }} minutes; you can change a lesson up to {{ cutoff }} hours before it starts. You’re never charged for a lesson that doesn’t happen.</p>
+            <p>The time you pick is reserved right away. Bookings are not guaranteed until your package is paid in full. If payment has not been received, we may release or reassign the times you reserved.</p>
+            <p class="mt-2"> We confirm your instructor before the first lesson. Lessons are {{ LESSON_MINUTES }} minutes; you can change a lesson up to {{ cutoff }} hours before it starts. You’re never charged for a lesson that doesn’t happen.</p>
           </div>
 
           <p v-if="needsWaiver" class="text-amber-900 bg-amber-50 border border-amber-300 rounded p-3" role="alert">{{ kids > 1 ? 'A selected swimmer needs' : 'This swimmer needs' }} a signed liability waiver before lessons can be booked. <router-link :to="`/client/waiver?swimmer=${missingWaiver}`" class="underline font-medium">Sign the waiver</router-link></p>
@@ -361,23 +362,29 @@ async function leaveWait() {
   onWaitlist.value = false
 }
 
-const usableCredits = computed(() => credits.value.filter((c) => c.available > 0))
+const usableCredits = computed(() => credits.value.filter((c) => c.available > 0 && !c.waitingPayment))
+const waitingCredits = computed(() => credits.value.filter((c) => c.waitingPayment))
 const missingWaiver = computed(() => form.swimmerIds.find((id) => !signedIds.value.has(id)) ?? '')
 const needsWaiver = computed(() => !!missingWaiver.value)
 const blockers = computed(() => {
   const out: { text: string; to: string; action: string }[] = []
   if (!swimmers.value.length) out.push({ text: 'Add a swimmer.', to: '/client/swimmers', action: 'Add swimmer' })
   if (!addresses.value.length) out.push({ text: 'Add the address of your pool.', to: '/client/profile', action: 'Add address' })
-  if (!usableCredits.value.length) out.push({ text: 'You have no lesson credits available.', to: '/packages', action: 'Buy lessons' })
+  if (!usableCredits.value.length && waitingCredits.value.length) out.push({ text: 'Your package is waiting for payment. Once we have received it you can book your lessons. ' + 'Bookings are not guaranteed until your package is paid in full. If payment has not been received, we may release or reassign the times you reserved.', to: '/client/credits', action: 'View my credits' })
+  else if (!usableCredits.value.length) out.push({ text: 'You have no lesson credits available.', to: '/packages', action: 'Buy lessons' })
   return out
 })
 
+const holdUnpaid = ref(true)
 async function load() {
   const now = new Date().toISOString()
+  // Whether packages you have not paid for yet are held until payment (the owner can switch this off)
+  const hu = await supabase.rpc('credit_needs_payment', { p_credit_status: 'unpaid' })
+  holdUnpaid.value = hu.data !== false
   const [s, a, c, p, open] = await Promise.all([
     supabase.from('swimmers').select('id, nickname').eq('is_active', true).order('created_at'),
     supabase.from('client_addresses').select('id, label, address_line1, city, is_primary, zone_id').eq('is_active', true).order('is_primary', { ascending: false }),
-    supabase.from('client_credits').select('id, package_id, remaining_lessons, expires_at').gt('remaining_lessons', 0).order('purchased_at'),
+    supabase.from('client_credits').select('id, package_id, remaining_lessons, expires_at, payment_status').gt('remaining_lessons', 0).order('purchased_at'),
     supabase.from('packages').select('id, name'),
     supabase.from('bookings').select('credit_id').in('status', ['pending', 'confirmed']).gte('scheduled_start', now),
   ])
@@ -393,7 +400,7 @@ async function load() {
   for (const b of open.data ?? []) held[(b as any).credit_id] = (held[(b as any).credit_id] ?? 0) + 1
   credits.value = (c.data ?? [])
     .filter((x: any) => !x.expires_at || new Date(x.expires_at) > new Date())
-    .map((x: any) => ({ ...x, available: x.remaining_lessons - (held[x.id] ?? 0) }))
+    .map((x: any) => ({ ...x, available: x.remaining_lessons - (held[x.id] ?? 0), waitingPayment: holdUnpaid.value && x.payment_status === 'unpaid' }))
   form.swimmerIds = form.swimmerIds.filter((id) => swimmers.value.some((x) => x.id === id))
   if (!form.swimmerIds.length && swimmers.value[0]) form.swimmerIds = [swimmers.value[0].id]
   form.addressId = addresses.value[0]?.id ?? ''
