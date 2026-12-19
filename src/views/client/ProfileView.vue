@@ -23,7 +23,7 @@
         <h2 class="text-xl font-semibold">Pool addresses</h2>
         <button v-if="!editing" type="button" class="btn-outline px-4 py-2" @click="startNew">+ Add address</button>
       </div>
-      <p v-if="error" class="text-red-600 mb-4" role="alert">{{ error }}</p>
+      <p v-if="error && !editing" class="text-red-600 mb-4" role="alert">{{ error }}</p>
 
       <form v-if="editing" class="card p-6 mb-6 space-y-4" @submit.prevent="saveAddress">
         <div class="grid sm:grid-cols-2 gap-4">
@@ -37,11 +37,11 @@
         <div><label class="label" for="ad-2">Apt / unit (optional)</label><input id="ad-2" v-model="form.address_line2" class="input" autocomplete="address-line2" /></div>
         <div class="grid sm:grid-cols-3 gap-4">
           <div><label class="label" for="ad-c">City</label><input id="ad-c" v-model="form.city" class="input" required /></div>
-          <div><label class="label" for="ad-z">ZIP</label><input id="ad-z" v-model="form.zip_code" class="input" inputmode="numeric" maxlength="5" pattern="\d{5}" required @input="onZip" /></div>
+          <div><label class="label" for="ad-z">ZIP</label><input id="ad-z" v-model="form.zip_code" class="input" inputmode="numeric" maxlength="5" pattern="\d{5}" required @input="onZip" @change="onZip" @blur="onZip" /></div>
           <div>
             <label class="label" for="ad-zone">Service zone</label>
-            <select id="ad-zone" v-model="form.zone_id" class="input" required>
-              <option value="" disabled>Choose…</option>
+            <select id="ad-zone" v-model="form.zone_id" class="input">
+              <option value="" disabled>Filled in from your ZIP</option>
               <option v-for="z in zones" :key="z.id" :value="z.id">{{ z.display_name }}</option>
             </select>
           </div>
@@ -52,6 +52,7 @@
         </div>
         <p v-if="zipNote" class="text-sm" :class="zipOk ? 'text-green-700' : 'text-yellow-800'" role="status">{{ zipNote }}</p>
         <label class="flex items-center gap-2"><input v-model="form.is_primary" type="checkbox" class="w-4 h-4" /> Use as my main address</label>
+        <p v-if="error" id="addr-error" class="text-red-600 font-medium" role="alert">{{ error }}</p>
         <div class="flex gap-3">
           <button class="btn-primary" :disabled="savingAddress">{{ savingAddress ? 'Saving…' : 'Save address' }}</button>
           <button type="button" class="btn-ghost" @click="editing = false">Cancel</button>
@@ -77,7 +78,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref } from 'vue'
 import { supabase } from '@/utils/supabase'
 import { useAuthStore } from '@/stores/auth'
 
@@ -130,14 +131,25 @@ function onZip() {
 function startNew() { Object.assign(form, blank(), { is_primary: !addresses.value.length }); editing.value = true }
 function edit(a: any) { Object.assign(form, blank(), { ...a, address_line2: a.address_line2 ?? '', gate_code: a.gate_code ?? '', parking_notes: a.parking_notes ?? '' }); editing.value = true }
 
+async function scrollToError() {
+  await nextTick()
+  document.getElementById('addr-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
+
 async function saveAddress() {
   error.value = ''
   if (!auth.user) return
-  // The ZIP must belong to the chosen service zone (blocks unserved ZIPs and mismatches)
-  const zone = zones.value.find((z) => z.id === form.zone_id)
-  if (!zone?.zip_codes?.includes(String(form.zip_code).trim())) {
-    error.value = 'We don’t serve that ZIP code in the selected zone. Check the ZIP, or contact us if you think it should be covered.'
-    return
+  // The zone always follows the ZIP (autofill can leave it empty or wrong). Only an unserved ZIP stops the save.
+  form.zip_code = String(form.zip_code).replace(/\D/g, '').slice(0, 5)
+  if (form.zip_code.length !== 5) { error.value = 'Enter the 5-digit ZIP code.'; await scrollToError(); return }
+  const found = zones.value.filter((z) => z.zip_codes?.includes(form.zip_code))
+  if (!found.length) {
+    error.value = `We don’t serve ZIP code ${form.zip_code} yet, so lessons can’t be booked there. Check the ZIP, or contact us and we’ll tell you when we reach your area.`
+    await scrollToError(); return
+  }
+  if (!found.some((z) => z.id === form.zone_id)) {
+    const byCity = found.find((z) => z.display_name.toLowerCase() === String(form.city).trim().toLowerCase())
+    form.zone_id = (byCity ?? found[0]).id
   }
   savingAddress.value = true
   try {
@@ -156,6 +168,7 @@ async function saveAddress() {
     await loadAddresses()
   } catch (e: any) {
     error.value = e?.message ?? 'Could not save address'
+    await scrollToError()
   } finally { savingAddress.value = false }
 }
 
