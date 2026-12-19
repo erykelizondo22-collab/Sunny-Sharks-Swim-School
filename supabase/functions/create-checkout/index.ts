@@ -112,7 +112,7 @@ Deno.serve(async (req) => {
         'mode': 'payment',
         // Card only (includes Apple Pay and Google Pay): the cheapest option. Buy-now-pay-later options like Klarna
         // cost the school noticeably more per sale, so they are not offered.
-        'payment_method_types[0]': 'card',
+        'allowed_payment_method_types[0]': 'card',
         'customer_email': buyerEmail,
         'client_reference_id': auth.userId,
         ...priceFields,
