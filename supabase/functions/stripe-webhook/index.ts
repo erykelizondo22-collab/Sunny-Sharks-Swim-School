@@ -73,6 +73,34 @@ Deno.serve(async (req) => {
       }
 
       const admin = getServiceRoleClient();
+
+      // "Pay now" on a package the owner added: mark THAT package paid by card instead of creating a new one.
+      // The extra "payment_status = unpaid" check means a Stripe retry (or a second payment for the same package)
+      // can never mark it twice; a second payment falls through below and becomes its own package so the family
+      // is never short-changed (the owner can refund it from Stripe).
+      const creditId = session.metadata?.credit_id;
+      if (creditId) {
+        const { data: paid, error: payErr } = await admin.from('client_credits')
+          .update({
+            payment_status: 'paid',
+            payment_method: 'card',
+            paid_at: new Date().toISOString(),
+            amount_cents: session.amount_total ?? undefined,
+            stripe_checkout_session_id: session.id,
+            stripe_payment_intent_id: session.payment_intent ?? null,
+          })
+          .eq('id', creditId)
+          .eq('client_id', clientId)
+          .eq('payment_status', 'unpaid')
+          .select('id');
+        if (payErr && payErr.code !== '23505') throw payErr;
+        if (paid && paid.length > 0) {
+          return new Response(JSON.stringify({ received: true, credit: paid[0].id }), { status: 200 });
+        }
+        // Not updated: already paid (a retry of this same event) or paid another way. Continue; the insert below
+        // is rejected as a duplicate for a retry, and creates a new package for a genuine second payment.
+      }
+
       const { data: pkg, error: pkgError } = await admin
         .from('packages')
         .select('lesson_count')

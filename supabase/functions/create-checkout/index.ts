@@ -11,8 +11,10 @@ Deno.serve(async (req) => {
     const auth = requireRole(await getAuthContext(req), ['client']);
     const supabase = getSupabaseClient(req);
 
-    const { packageId, groupId, successUrl, cancelUrl } = await req.json();
-    if (!packageId || !successUrl || !cancelUrl) {
+    const body = await req.json();
+    const { groupId, creditId, successUrl, cancelUrl } = body;
+    let packageId = body.packageId;
+    if ((!packageId && !creditId) || !successUrl || !cancelUrl) {
       return errorResponse('Missing required fields', 400);
     }
 
@@ -20,6 +22,25 @@ Deno.serve(async (req) => {
     const siteUrl = Deno.env.get('SITE_URL');
     if (siteUrl && !(String(successUrl).startsWith(siteUrl) && String(cancelUrl).startsWith(siteUrl))) {
       return errorResponse('Invalid redirect URL', 400);
+    }
+
+    // "Pay now" on a package the owner already added: charge exactly that package. The webhook then marks it
+    // paid instead of creating a second one. Only the family it belongs to can pay it, and only while it is unpaid.
+    let credit: { id: string; package_id: string; amount_cents: number | null } | null = null;
+    if (creditId) {
+      const { data: c, error: cErr } = await supabase
+        .from('client_credits')
+        .select('id, client_id, package_id, payment_status, amount_cents, is_active')
+        .eq('id', creditId)
+        .maybeSingle();
+      if (cErr) throw cErr;
+      if (!c || c.client_id !== auth.userId) return errorResponse('Package not found', 404);
+      if (c.payment_status !== 'unpaid' || c.is_active === false) {
+        return errorResponse('This package is already paid or is no longer waiting for payment', 400);
+      }
+      if (groupId) return errorResponse('Group lessons are paid from inside a group', 400);
+      credit = c;
+      packageId = c.package_id;
     }
 
     const { data: pkg, error: pkgError } = await supabase
@@ -31,6 +52,9 @@ Deno.serve(async (req) => {
     if (pkgError) throw pkgError;
     if (!pkg) return errorResponse('Package not found', 404);
     if (!pkg.lesson_count) return errorResponse('This package is not available for online checkout', 400);
+    // The owner can change the amount on a package he adds; if it differs from the list price, charge that amount.
+    const chargeCents = credit && credit.amount_cents && credit.amount_cents > 0 ? credit.amount_cents : pkg.price_cents;
+    const customAmount = !!credit && chargeCents !== pkg.price_cents;
 
     // Group split-pay: the buyer must be an unpaid member of the group, and the group's package is what gets charged
     if (groupId) {
@@ -65,16 +89,16 @@ Deno.serve(async (req) => {
 
     const stripeSecret = useTest ? testKey : Deno.env.get('STRIPE_SECRET_KEY');
     if (!stripeSecret) return errorResponse('Stripe not configured', 500);
-    if (!useTest && !pkg.stripe_price_id) {
+    if (!useTest && !customAmount && !pkg.stripe_price_id) {
       return errorResponse('Package not configured for checkout (missing Stripe price)', 500);
     }
 
     // Live prices don't exist in test mode, so test checkouts build the price inline from the package.
-    const priceFields: Record<string, string> = useTest
+    const priceFields: Record<string, string> = (useTest || customAmount)
       ? {
           'line_items[0][price_data][currency]': 'usd',
-          'line_items[0][price_data][unit_amount]': String(pkg.price_cents),
-          'line_items[0][price_data][product_data][name]': `TEST - ${pkg.name}`,
+          'line_items[0][price_data][unit_amount]': String(chargeCents),
+          'line_items[0][price_data][product_data][name]': useTest ? `TEST - ${pkg.name}` : pkg.name,
         }
       : { 'line_items[0][price]': pkg.stripe_price_id };
 
@@ -95,6 +119,7 @@ Deno.serve(async (req) => {
         'metadata[client_id]': auth.userId,
         'metadata[package_id]': pkg.id,
         ...(groupId ? { 'metadata[group_id]': String(groupId) } : {}),
+        ...(credit ? { 'metadata[credit_id]': credit.id } : {}),
       }),
     });
 

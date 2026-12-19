@@ -50,7 +50,13 @@
 
     <div class="container-app py-6 md:py-8 md:flex md:gap-8 pb-24 md:pb-8">
       <SideNav :nav="CLIENT_NAV" />
-      <main class="flex-1 min-w-0"><router-view /></main>
+      <main ref="container" class="flex-1 min-w-0">
+        <div v-if="stale" class="mb-4 flex items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-900" role="status">
+          <span>This page has new updates.</span>
+          <button type="button" class="font-semibold underline" @click="reloadNow">Refresh</button>
+        </div>
+        <router-view :key="`${route.fullPath}:${reloadKey}`" />
+      </main>
     </div>
     <MobileTabBar :nav="CLIENT_NAV" :user-name="authStore.user?.full_name || 'Parent'" @sign-out="signOut" />
   </div>
@@ -99,4 +105,9 @@ onMounted(() => {
 onUnmounted(() => {
   document.removeEventListener('click', handleClickOutside)
 })
+import { useRoute } from 'vue-router'
+import { useLiveRefresh } from '@/composables/useLiveRefresh'
+
+const route = useRoute()
+const { container, reloadKey, stale, reloadNow } = useLiveRefresh()
 </script>

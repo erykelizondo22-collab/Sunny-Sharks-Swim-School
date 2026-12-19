@@ -34,7 +34,7 @@
             <p class="font-semibold">{{ c.metadata?.source === 'referral' ? 'Free referral lesson' : (names[c.package_id] ?? c.package_id) }}</p>
             <span v-if="isExpired(c)" class="badge-danger">Expired</span>
             <span v-else-if="c.remaining_lessons === 0" class="badge-warning">Used up</span>
-            <span v-else-if="waiting(c)" class="badge-warning">Waiting for payment</span>
+            <span v-else-if="waiting(c)" class="badge-warning">Waiting for payment{{ c.amount_cents ? ' · ' + money(c.amount_cents) : '' }}</span>
             <span v-else class="badge-success">Active</span>
           </div>
           <p class="text-sm text-gray-600 mt-1">{{ c.metadata?.source === 'referral' ? 'Earned' : 'Bought' }} {{ fmtDate(c.purchased_at) }}<span v-if="c.expires_at"> · expires {{ fmtDate(c.expires_at) }}</span></p>
@@ -42,6 +42,10 @@
             <div class="h-full bg-primary" :style="{ width: `${c.total_lessons ? ((c.total_lessons - c.remaining_lessons) / c.total_lessons) * 100 : 0}%` }"></div>
           </div>
           <p class="text-sm mt-2"><strong>{{ Math.max(0, c.remaining_lessons - (held[c.id] ?? 0)) }}</strong> of {{ c.total_lessons }} lessons left to book<span v-if="held[c.id]" class="text-gray-500"> · {{ held[c.id] }} booked</span></p>
+          <div v-if="c.payment_status === 'unpaid' && !isExpired(c) && c.remaining_lessons > 0" class="mt-3">
+            <button type="button" class="btn-primary" :disabled="payingId === c.id" @click="payNow(c)">{{ payingId === c.id ? 'Opening secure checkout…' : 'Pay now by card' + (c.amount_cents ? ' · ' + money(c.amount_cents) : '') }}</button>
+            <p class="text-xs text-gray-500 mt-1">Secure card payment through Stripe. Your lessons unlock as soon as it goes through.</p>
+          </div>
         </li>
       </ul>
       <router-link v-if="leftToBook > 0" to="/client/book" class="btn-outline mt-8 inline-flex">Book a lesson</router-link>
@@ -52,13 +56,31 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { supabase } from '@/utils/supabase'
+import { supabase, createCheckout } from '@/utils/supabase'
 import { fmtDate } from '@/utils/format'
 
 const credits = ref<any[]>([])
 const names = ref<Record<string, string>>({})
 const loading = ref(true)
 const error = ref('')
+const payingId = ref('')
+const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`
+
+async function payNow(c: any) {
+  error.value = ''
+  payingId.value = c.id
+  try {
+    const { checkoutUrl } = await createCheckout({
+      creditId: c.id,
+      successUrl: window.location.origin + '/checkout/success',
+      cancelUrl: window.location.origin + '/client/credits',
+    })
+    window.location.href = checkoutUrl
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : 'Could not open checkout. Please try again.'
+    payingId.value = ''
+  }
+}
 
 const holdUnpaid = ref(true)
 const waiting = (c: any) => holdUnpaid.value && c.payment_status === 'unpaid'
