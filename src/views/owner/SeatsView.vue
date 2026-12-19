@@ -97,7 +97,7 @@ const SeatFields = defineComponent({
         const r = hrs?.[x]
         if (!r?.on || !r.start || !r.end || r.end <= r.start) return t
         let mins = m(r.end) - m(r.start)
-        if (lunchStart && lunchMin) mins -= Math.max(0, Math.min(m(r.end), m(lunchStart) + lunchMin) - Math.max(m(r.start), m(lunchStart)))
+        if (lunchStart && lunchMin && mins > 240) mins -= Math.max(0, Math.min(m(r.end), m(lunchStart) + lunchMin) - Math.max(m(r.start), m(lunchStart)))
         return t + mins / 60
       }, 0)
       const fmtH = (n: number) => `${Math.round(n * 10) / 10} hours`
@@ -158,7 +158,7 @@ const SeatFields = defineComponent({
             d.lunch_minutes ? h('span', 'starting at') : null,
             d.lunch_minutes ? h('input', { type: 'time', class: 'input max-w-[9rem]', value: (d.lunch_start ?? '12:00').slice(0, 5), 'aria-label': 'Lunch start', onInput: (e: any) => { d.lunch_start = e.target.value } }) : null,
           ]),
-          h('p', { class: 'text-xs text-gray-500 mt-1' }, 'No lessons are offered during lunch, and it is not counted toward the 40 hours. The instructor must be fully off duty, with no driving or calls.'),
+          h('p', { class: 'text-xs text-gray-500 mt-1' }, 'Lunch only applies on days longer than 4 hours. On those days no lessons are offered during it and it is not counted toward the 40 hours. The instructor must be fully off duty, with no driving or calls.'),
         ]),
         hoursBox,
       ])

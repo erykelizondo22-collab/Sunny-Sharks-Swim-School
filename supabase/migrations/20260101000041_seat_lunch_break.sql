@@ -3,3 +3,4 @@ ALTER TABLE public.seats ADD COLUMN IF NOT EXISTS lunch_start TIME, ADD COLUMN I
 ALTER TABLE public.seats DROP CONSTRAINT IF EXISTS seats_lunch_minutes_check;
 ALTER TABLE public.seats ADD CONSTRAINT seats_lunch_minutes_check CHECK (lunch_minutes BETWEEN 0 AND 180);
 -- seat_windows() was replaced to cut the lunch out of each window (applied via the Supabase connector; see database).
+-- Lunch only applies on days longer than 4 hours (seat_windows() updated accordingly).
