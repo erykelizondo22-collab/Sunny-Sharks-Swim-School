@@ -12,7 +12,7 @@
       <button type="button" class="btn-primary px-5 py-3" @click="startNew">{{ showNew ? 'Close' : '+ Add a seat' }}</button>
     </div>
 
-    <p v-if="error" class="text-red-600 mb-4" role="alert">{{ error }}</p>
+    <p v-if="error" class="text-red-600 mb-4 whitespace-pre-line" role="alert">{{ error }}</p>
     <p v-if="notice" class="text-green-700 mb-4" role="status">{{ notice }}</p>
     <p v-if="loading" class="text-gray-500">Loading…</p>
 
@@ -263,15 +263,15 @@ function check(d: any): string {
   return ''
 }
 
-async function writeChildren(seatId: string, d: any) {
-  const a = await supabase.from('seat_zones').delete().eq('seat_id', seatId)
-  if (a.error) throw a.error
-  const b = await supabase.from('seat_zones').insert(d.zone_ids.map((zone_id: string) => ({ seat_id: seatId, zone_id })))
-  if (b.error) throw b.error
-  const c = await supabase.from('seat_hours').delete().eq('seat_id', seatId)
-  if (c.error) throw c.error
-  const rows = [0, 1, 2, 3, 4, 5, 6].filter((x) => d.hours[x].on).map((x) => ({ seat_id: seatId, weekday: x, start_time: d.hours[x].start, end_time: d.hours[x].end }))
-  if (rows.length) { const e = await supabase.from('seat_hours').insert(rows); if (e.error) throw e.error }
+// One save for everything: the database refuses it if lessons already booked on this seat would no longer fit
+async function saveSeat(id: string | null, d: any): Promise<string> {
+  const hours = [0, 1, 2, 3, 4, 5, 6].filter((x) => d.hours[x].on).map((x) => ({ weekday: x, start: d.hours[x].start, end: d.hours[x].end }))
+  const { data, error: err } = await supabase.rpc('save_seat', {
+    p_seat: id, p_name: d.name.trim(), p_hours_source: d.instructor_id ? d.hours_source : 'seat', p_is_active: id ? !!d.is_active : true,
+    p_lunch_start: d.lunch_minutes ? d.lunch_start || '12:00' : null, p_lunch_minutes: d.lunch_minutes || 0, p_zones: d.zone_ids, p_hours: hours,
+  })
+  if (err) throw err
+  return data as string
 }
 
 async function create() {
@@ -279,10 +279,8 @@ async function create() {
   const bad = check(draft); if (bad) { error.value = bad; return }
   busy.value = 'new'
   try {
-    const { data, error: err } = await supabase.from('seats').insert({ name: draft.name.trim(), hours_source: draft.instructor_id ? draft.hours_source : 'seat', is_active: true, lunch_minutes: draft.lunch_minutes || 0, lunch_start: draft.lunch_minutes ? draft.lunch_start || '12:00' : null }).select('id').single()
-    if (err) throw err
-    await writeChildren(data.id, draft)
-    if (draft.instructor_id) { const r = await supabase.rpc('assign_seat_instructor', { p_seat: data.id, p_instructor: draft.instructor_id }); if (r.error) throw r.error }
+    const newId = await saveSeat(null, draft)
+    if (draft.instructor_id) { const r = await supabase.rpc('assign_seat_instructor', { p_seat: newId, p_instructor: draft.instructor_id }); if (r.error) throw r.error }
     notice.value = 'Seat added. Families in those zones can now see its times.'
     showNew.value = false
     await load()
@@ -295,9 +293,7 @@ async function save(s: any) {
   busy.value = s.id
   try {
     const before = (await supabase.from('seats').select('instructor_id').eq('id', s.id).single()).data?.instructor_id ?? null
-    const { error: err } = await supabase.from('seats').update({ name: s.name.trim(), hours_source: s.instructor_id ? s.hours_source : 'seat', is_active: s.is_active, lunch_minutes: s.lunch_minutes || 0, lunch_start: s.lunch_minutes ? s.lunch_start || '12:00' : null }).eq('id', s.id)
-    if (err) throw err
-    await writeChildren(s.id, s)
+    await saveSeat(s.id, s)
     let moved = 0
     if ((s.instructor_id ?? null) !== before) {
       const r = await supabase.rpc('assign_seat_instructor', { p_seat: s.id, p_instructor: s.instructor_id ?? null })

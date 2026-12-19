@@ -68,7 +68,7 @@ const todayLabel = new Date().toLocaleDateString('en-US', { weekday: 'long', mon
 const todo = computed(() => {
   const l: { text: string; to: string }[] = []
   const n = (c: number, one: string, many: string) => `${c} ${c === 1 ? one : many}`
-  if (stats.soon) l.push({ text: `${n(stats.soon, 'lesson in the next 7 days has', 'lessons in the next 7 days have')} no instructor`, to: '/owner/lessons' })
+  if (stats.soon) l.push({ text: `${n(stats.soon, 'lesson in the next 30 days has', 'lessons in the next 30 days have')} no instructor. Assign one to the seat.`, to: '/owner/seats' })
   if (stats.waitlist) l.push({ text: `${n(stats.waitlist, 'family is', 'families are')} on the waitlist with no open times`, to: '/owner/seats' })
   if (stats.avail) l.push({ text: `${n(stats.avail, 'instructor is', 'instructors are')} waiting for availability approval`, to: '/owner/availability' })
   if (stats.credAlerts) l.push({ text: `${n(stats.credAlerts, 'credential is', 'credentials are')} expired or expiring within 30 days`, to: '/owner/instructors' })
@@ -83,6 +83,7 @@ onMounted(async () => {
   const dayStart = etToIso(today, '00:00')
   const dayEnd = etToIso(addDays(today, 1), '00:00')
   const weekEnd = etToIso(addDays(today, 8), '00:00')
+  const monthEnd = etToIso(addDays(today, 31), '00:00')
   const now = new Date().toISOString()
 
   const [wk, td, cl, cr, up, owed, soon, av, wl] = await Promise.all([
@@ -92,7 +93,7 @@ onMounted(async () => {
     supabase.from('instructor_credentials').select('id', { count: 'exact', head: true }).lte('expiry_date', addDays(today, 30)),
     supabase.from('bookings').select('id, instructor_id, scheduled_start, swimmer:swimmers(nickname), address:client_addresses(city)').in('status', ['pending', 'confirmed']).gte('scheduled_start', now).lt('scheduled_start', weekEnd).order('scheduled_start').limit(20),
     supabase.from('lesson_logs').select('instructor_pay_cents, mileage_pay_cents').is('payment_id', null),
-    supabase.from('bookings').select('id', { count: 'exact', head: true }).is('instructor_id', null).in('status', ['pending', 'confirmed']).gte('scheduled_start', now).lt('scheduled_start', weekEnd),
+    supabase.from('bookings').select('id', { count: 'exact', head: true }).is('instructor_id', null).in('status', ['pending', 'confirmed']).gte('scheduled_start', now).lt('scheduled_start', monthEnd),
     supabase.from('instructor_availability_months').select('instructor_id', { count: 'exact', head: true }).eq('status', 'submitted'),
     supabase.from('waitlist').select('id', { count: 'exact', head: true }).eq('status', 'waiting'),
   ])

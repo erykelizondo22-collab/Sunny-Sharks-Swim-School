@@ -81,7 +81,9 @@
               </div>
               <div>
                 <label class="label" for="bk-n">How many weeks</label>
-                <input id="bk-n" v-model.number="weeks" type="number" class="input" min="1" :max="maxWeeks" required />
+                <select id="bk-n" v-model.number="weeks" class="input" required>
+                  <option v-for="n in weekOptions" :key="n" :value="n">{{ n }} {{ n === 1 ? 'week' : 'weeks' }}</option>
+                </select>
                 <p class="text-xs text-gray-500 mt-1">One lesson credit per lesson. You have {{ chosenAvailable }} available.</p>
               </div>
             </div>
@@ -212,6 +214,7 @@ const openWeekdays = computed(() => {
   return [1, 2, 3, 4, 5, 6, 0].filter((w) => set.has(w))
 })
 const MAX_PER_WEEK = 5
+const MAX_WEEKS = 8
 const firstOn = (wd: number) => Object.keys(byDate.value).sort().find((d) => dowOf(d) === wd) ?? minDate.value
 const daySlots = computed(() => byDate.value[form.date] ?? [])
 // Show the best fits and the quarter hours first; everything else behind "show more"
@@ -228,8 +231,9 @@ const chosenAvailable = computed(() => credits.value.find((c) => c.id === form.c
 const maxWeeks = computed(() => {
   const first = picks.value.map((p) => p.date).sort()[0] || form.date || minDate.value
   const byHorizon = Math.floor((new Date(`${maxDate.value}T12:00:00`).getTime() - new Date(`${first}T12:00:00`).getTime()) / 86400000 / 7) + 1
-  return Math.max(1, Math.min(Math.floor(chosenAvailable.value / Math.max(1, perWeek.value)), byHorizon))
+  return Math.max(1, Math.min(MAX_WEEKS, Math.floor(chosenAvailable.value / Math.max(1, perWeek.value)), byHorizon))
 })
+const weekOptions = computed(() => Array.from({ length: maxWeeks.value }, (_, i) => i + 1))
 
 const planChecked = ref<Record<string, boolean>>({})
 const plan = computed(() => {

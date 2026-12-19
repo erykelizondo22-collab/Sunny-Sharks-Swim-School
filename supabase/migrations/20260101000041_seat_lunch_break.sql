@@ -4,3 +4,5 @@ ALTER TABLE public.seats DROP CONSTRAINT IF EXISTS seats_lunch_minutes_check;
 ALTER TABLE public.seats ADD CONSTRAINT seats_lunch_minutes_check CHECK (lunch_minutes BETWEEN 0 AND 180);
 -- seat_windows() was replaced to cut the lunch out of each window (applied via the Supabase connector; see database).
 -- Lunch only applies on days longer than 4 hours (seat_windows() updated accordingly).
+-- save_seat(): atomic seat save that refuses changes that would leave booked lessons outside the seat's hours, zones or active status.
+-- max_booking_days set to 60 (applied via the database connector).
