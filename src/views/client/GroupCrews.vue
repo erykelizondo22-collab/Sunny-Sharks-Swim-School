@@ -68,8 +68,7 @@
             <span class="flex flex-wrap items-center gap-2">
               <template v-if="c.members.length === 4">
                 <span v-if="m.paid" class="badge-success">Paid</span>
-                <button v-else-if="m.mine" type="button" class="btn-primary px-4 py-1.5 text-sm" :disabled="busy" @click="pay(m)">Pay {{ money(m.amount_cents) }}</button>
-                <span v-else class="badge-warning">Not paid yet</span>
+                <span v-else class="badge-warning">{{ m.mine ? 'Ready to pay' : 'Not paid yet' }}</span>
               </template>
               <button v-if="(m.mine || c.is_host) && !m.paid" type="button" class="btn-ghost px-3 py-1 text-sm text-red-600" :disabled="busy" @click="removeMember(c, m)">
                 {{ m.mine ? 'Leave' : 'Remove' }}
@@ -80,6 +79,16 @@
 
         <p v-if="c.members.length < 4" class="text-sm text-gray-600 mt-3">Waiting for {{ 4 - c.members.length }} more kid{{ 4 - c.members.length === 1 ? '' : 's' }}. Nobody pays until all 4 spots are filled.</p>
         <p v-else-if="paidCount(c) < 4" class="text-sm text-gray-600 mt-3">All 4 spots are filled. Each family pays for its own kids. The lesson can be booked once all 4 have paid.</p>
+
+        <div v-if="c.members.length === 4 && owed(c).length" class="mt-4 rounded border border-primary/30 bg-primary/5 p-4">
+          <p class="font-medium">
+            {{ owed(c).length === 1 ? `Pay for ${owed(c)[0].nickname}` : `Pay for all ${owed(c).length} of your kids` }}: {{ money(owedTotal(c)) }}
+          </p>
+          <p class="text-sm text-gray-600 mt-1">
+            {{ owed(c).map((m: any) => m.nickname).join(', ') }}: 8 lessons each at {{ price }} per child. One payment covers everyone.
+          </p>
+          <button type="button" class="btn-primary mt-3" :disabled="busy" @click="pay(c)">Pay {{ money(owedTotal(c)) }}</button>
+        </div>
 
         <div v-if="c.members.length < 4 && freeSwimmers.length" class="mt-4 flex flex-wrap items-end gap-3 border-t border-gray-100 pt-4">
           <div>
@@ -150,6 +159,8 @@ const pick = reactive<Record<string, { date: string; time: string; slots: { iso:
 const today = new Date().toISOString().slice(0, 10)
 const freeSwimmers = computed(() => swimmers.value.filter((s) => !usedSwimmerIds.value.has(s.id)))
 const paidCount = (c: any) => c.members.filter((m: any) => m.paid).length
+const owed = (c: any) => c.members.filter((m: any) => m.mine && !m.paid && m.credit_id)
+const owedTotal = (c: any) => owed(c).reduce((t: number, m: any) => t + (m.amount_cents ?? 28000), 0)
 const money = (cents: number | null) => `$${((cents ?? 28000) / 100).toFixed(0)}`
 const fmt = (iso: string) => new Date(iso).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })
 
@@ -232,9 +243,11 @@ async function loadSlots(c: any) {
   p.time = p.slots[0]?.iso ?? ''
 }
 
-const pay = (m: any) => run(async () => {
+const pay = (c: any) => run(async () => {
+  const ids = owed(c).map((m: any) => m.credit_id)
+  if (!ids.length) throw new Error('Nothing to pay for in this group')
   const { checkoutUrl } = await createCheckout({
-    creditId: m.credit_id,
+    ...(ids.length === 1 ? { creditId: ids[0] } : { creditIds: ids }),
     successUrl: window.location.origin + '/checkout/success',
     cancelUrl: window.location.origin + '/client/groups',
   })

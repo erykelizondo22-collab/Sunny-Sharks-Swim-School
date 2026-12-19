@@ -90,6 +90,7 @@ export async function getMediaUrl(slot: string): Promise<{ url: string }> {
 // Client Portal
 export async function createCheckout(params: {
   packageId?: string;
+  creditIds?: string[]; // pay several group packages (one family, several kids) in a single payment
   creditId?: string; // pay a package the owner already added (it is marked paid instead of creating a new one)
   groupId?: string;
   successUrl: string;

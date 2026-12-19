@@ -95,6 +95,29 @@ Deno.serve(async (req) => {
       // The extra "payment_status = unpaid" check means a Stripe retry (or a second payment for the same package)
       // can never mark it twice; a second payment falls through below and becomes its own package so the family
       // is never short-changed (the owner can refund it from Stripe).
+      // One payment covering several packages (a family paying for more than one child in a group lesson)
+      const multiIds = String(session.metadata?.credit_ids ?? '').split(',').map((x: string) => x.trim()).filter(Boolean);
+      if (multiIds.length) {
+        const done: string[] = [];
+        for (let i = 0; i < multiIds.length; i++) {
+          const { data: paid, error: payErr } = await admin.from('client_credits')
+            .update({
+              payment_status: 'paid',
+              payment_method: 'card',
+              paid_at: new Date().toISOString(),
+              stripe_checkout_session_id: i === 0 ? session.id : `${session.id}#${i + 1}`,
+              stripe_payment_intent_id: session.payment_intent ?? null,
+            })
+            .eq('id', multiIds[i])
+            .eq('client_id', clientId)
+            .eq('payment_status', 'unpaid')
+            .select('id');
+          if (payErr && payErr.code !== '23505') throw payErr;
+          if (paid && paid.length > 0) done.push(paid[0].id);
+        }
+        return new Response(JSON.stringify({ received: true, credits: done }), { status: 200 });
+      }
+
       const creditId = session.metadata?.credit_id;
       if (creditId) {
         const { data: paid, error: payErr } = await admin.from('client_credits')
