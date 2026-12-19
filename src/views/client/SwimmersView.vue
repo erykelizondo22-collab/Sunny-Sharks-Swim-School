@@ -27,6 +27,11 @@
           <option v-for="s in SKILL_LEVELS" :key="s" :value="s">{{ titleCase(s) }}</option>
         </select>
       </div>
+      <div>
+        <label class="label" for="sw-b">Birthday (needed for group lessons)</label>
+        <input id="sw-b" v-model="form.date_of_birth" type="date" class="input max-w-xs" :max="todayStr" />
+        <p class="text-xs text-gray-500 mt-1">Group lessons keep toddlers (3 and under) together, so we need to know their age.</p>
+      </div>
       <div><label class="label" for="sw-c">Comfort notes</label><textarea id="sw-c" v-model="form.comfort_notes" class="input" rows="2" placeholder="e.g. nervous about putting face in water" /></div>
       <div><label class="label" for="sw-m">Medical or safety notes</label><textarea id="sw-m" v-model="form.medical_notes" class="input" rows="2" placeholder="Anything your instructor should know" /></div>
       <div class="flex gap-3">
@@ -69,7 +74,8 @@ const loading = ref(true)
 const saving = ref(false)
 const editing = ref(false)
 const error = ref('')
-const blank = () => ({ id: '', nickname: '', age_group: '6–8', skill_level: 'water_acclimation', comfort_notes: '', medical_notes: '' })
+const blank = () => ({ id: '', nickname: '', age_group: '6–8', skill_level: 'water_acclimation', date_of_birth: '', comfort_notes: '', medical_notes: '' })
+const todayStr = new Date().toISOString().slice(0, 10)
 const form = reactive<any>(blank())
 
 async function load() {
@@ -86,7 +92,7 @@ async function load() {
 }
 
 function startNew() { Object.assign(form, blank()); editing.value = true }
-function edit(s: any) { Object.assign(form, { ...blank(), ...s, comfort_notes: s.comfort_notes ?? '', medical_notes: s.medical_notes ?? '' }); editing.value = true }
+function edit(s: any) { Object.assign(form, { ...blank(), ...s, date_of_birth: s.date_of_birth ?? '', comfort_notes: s.comfort_notes ?? '', medical_notes: s.medical_notes ?? '' }); editing.value = true }
 function cancel() { editing.value = false; error.value = '' }
 
 async function save() {
@@ -94,7 +100,7 @@ async function save() {
   if (!auth.user) return
   saving.value = true
   const payload = {
-    nickname: form.nickname.trim(), age_group: form.age_group, skill_level: form.skill_level,
+    nickname: form.nickname.trim(), age_group: form.age_group, skill_level: form.skill_level, date_of_birth: form.date_of_birth || null,
     comfort_notes: form.comfort_notes.trim() || null, medical_notes: form.medical_notes.trim() || null,
   }
   const { error: err } = form.id

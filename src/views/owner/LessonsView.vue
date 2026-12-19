@@ -100,7 +100,7 @@
             <p class="font-medium">{{ fmtDateTime(b.scheduled_start) }} – {{ fmtTime(b.scheduled_end) }}
               <span class="text-sm text-gray-500 font-normal">({{ minutesOf(b) }} min)</span></p>
             <p v-if="b.time_pending" class="text-sm text-yellow-700">Time not set yet: client is free {{ fmtTime(b.window_start) }} – {{ fmtTime(b.window_end) }}. Use Routes &amp; scheduling to pick it.</p>
-            <p class="text-sm text-gray-600">{{ b.swimmer?.nickname }} · {{ b.client?.full_name || 'Client' }} · {{ b.address?.city }} ({{ zoneName(b.zone_id) }})</p>
+            <p class="text-sm text-gray-600"><span v-if="b.group_lesson_id" class="badge-success mr-2">Group lesson: paid once</span>{{ b.swimmer?.nickname }} · {{ b.client?.full_name || 'Client' }} · {{ b.address?.city }} ({{ zoneName(b.zone_id) }})</p>
             <p class="text-sm" :class="b.instructor_id ? 'text-gray-600' : 'text-yellow-700'">Instructor: {{ instructorName(b.instructor_id) }}</p>
           </div>
           <span :class="statusBadge(b.status)">{{ label(b.status) }}</span>
@@ -203,7 +203,7 @@ const visible = computed(() => {
 async function load() {
   loading.value = true
   let q = supabase.from('bookings')
-    .select('id, status, zone_id, client_id, instructor_id, scheduled_start, scheduled_end, window_start, window_end, time_pending, notes, swimmer:swimmers(nickname), address:client_addresses(city), client:profiles!bookings_client_id_fkey(full_name)')
+    .select('id, group_lesson_id, status, zone_id, client_id, instructor_id, scheduled_start, scheduled_end, window_start, window_end, time_pending, notes, swimmer:swimmers(nickname), address:client_addresses(city), client:profiles!bookings_client_id_fkey(full_name)')
     .gte('scheduled_start', etToIso(filters.from, '00:00'))
     .lt('scheduled_start', etToIso(addDays(filters.to, 1), '00:00'))
     .order('scheduled_start')

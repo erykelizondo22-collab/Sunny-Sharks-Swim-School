@@ -46,10 +46,13 @@
         </div>
       </li>
     </ul>
+
+    <GroupCrews />
   </div>
 </template>
 
 <script setup lang="ts">
+import GroupCrews from './GroupCrews.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { supabase, createCheckout } from '@/utils/supabase'

@@ -27,17 +27,18 @@
                 <p v-if="b.time_pending" class="text-sm text-primary">Exact start time coming soon: it will be somewhere in this window.</p>
                 <p v-else class="font-semibold">{{ fmtDateTime(b.scheduled_start) }}</p>
                 <p v-if="!b.instructor_id" class="text-sm text-yellow-700">This lesson has not been assigned an instructor yet. We’ll confirm it once your instructor is set; until then it is requested, not guaranteed.</p>
-                <p class="text-sm text-gray-600">{{ b.swimmer?.nickname }} · {{ b.address?.label }}, {{ b.address?.city }}</p>
+                <p class="text-sm text-gray-600">{{ b.swimmer?.nickname }} · <template v-if="b.address">{{ b.address.label }}, {{ b.address.city }}</template><template v-else>host family's pool</template><span v-if="b.group_lesson_id" class="ml-2 badge-success">Group lesson</span></p>
                 <p class="text-sm text-gray-600">{{ b.instructor_id ? `with ${instructors[b.instructor_id] ?? 'your instructor'}` : 'Instructor: not assigned yet' }}</p>
               </div>
               <span :class="statusBadge(b.status)">{{ label(b.status) }}</span>
             </div>
 
             <div class="mt-4 flex flex-wrap gap-3 text-sm">
-              <button v-if="canChange(b)" type="button" class="btn-outline px-4 py-2" @click="openReschedule(b)">Reschedule</button>
+              <button v-if="canChange(b) && !b.group_lesson_id" type="button" class="btn-outline px-4 py-2" @click="openReschedule(b)">Reschedule</button>
               <button type="button" class="btn-ghost px-4 py-2 text-red-600" :disabled="busy === b.id" @click="cancel(b)">Cancel</button>
             </div>
-            <p v-if="!canChange(b)" class="mt-3 text-sm text-gray-500">Rescheduling closes {{ Math.max(24, cutoff) }} hours before the lesson.<template v-if="feeFor(b)"> Cancelling now costs a late fee of {{ money(feeFor(b)) }}.</template></p>
+            <p v-if="b.group_lesson_id" class="mt-3 text-sm text-gray-500">Group lessons move together, so contact us to change the time. Cancelling only removes {{ b.swimmer?.nickname }}; the other kids still swim.</p>
+            <p v-else-if="!canChange(b)" class="mt-3 text-sm text-gray-500">Rescheduling closes {{ Math.max(24, cutoff) }} hours before the lesson.<template v-if="feeFor(b)"> Cancelling now costs a late fee of {{ money(feeFor(b)) }}.</template></p>
 
             <form v-if="resched.id === b.id" class="mt-4 border-t border-gray-100 pt-4 flex flex-wrap items-end gap-3" @submit.prevent="doReschedule(b)">
               <div><label class="label" :for="`rd-${b.id}`">New date</label><input :id="`rd-${b.id}`" v-model="resched.date" type="date" class="input" :min="minDate" required @change="loadResched(b)" /></div>
@@ -123,7 +124,7 @@ const canChange = (b: any) => new Date(b.scheduled_start).getTime() - Date.now()
 
 async function load() {
   const [b, i] = await Promise.all([
-    supabase.from('bookings').select('id, address_id, status, scheduled_start, scheduled_end, window_start, window_end, time_pending, instructor_id, swimmer:swimmers(nickname), address:client_addresses(label, city)').order('scheduled_start'),
+    supabase.from('bookings').select('id, address_id, group_lesson_id, status, scheduled_start, scheduled_end, window_start, window_end, time_pending, instructor_id, swimmer:swimmers(nickname), address:client_addresses(label, city)').order('scheduled_start'),
     supabase.from('my_instructors').select('id, full_name'),
   ])
   if (b.error) error.value = b.error.message

@@ -16,7 +16,7 @@ const TABLES = [
   'app_settings', 'packages', 'waitlist', 'referrals', 'lesson_groups', 'lesson_group_members', 'waiver_signatures',
   'waiver_versions', 'instructor_availability', 'instructor_availability_dates', 'instructor_availability_months',
   'instructor_profiles', 'lesson_logs', 'photo_reviews', 'zones', 'payroll_payments', 'payroll_adjustments',
-  'cancellation_fees', 'crm_contacts', 'crm_activities',
+  'cancellation_fees', 'crm_contacts', 'crm_activities', 'group_crews', 'group_crew_members',
 ]
 const OWN_ACTION_MS = 4000
 const DEBOUNCE_MS = 1200
