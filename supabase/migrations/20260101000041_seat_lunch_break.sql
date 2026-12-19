@@ -1,0 +1,5 @@
+-- Optional unpaid lunch per seat: no lessons are offered during it, and it is not counted toward the 40 hours.
+ALTER TABLE public.seats ADD COLUMN IF NOT EXISTS lunch_start TIME, ADD COLUMN IF NOT EXISTS lunch_minutes INT NOT NULL DEFAULT 0;
+ALTER TABLE public.seats DROP CONSTRAINT IF EXISTS seats_lunch_minutes_check;
+ALTER TABLE public.seats ADD CONSTRAINT seats_lunch_minutes_check CHECK (lunch_minutes BETWEEN 0 AND 180);
+-- seat_windows() was replaced to cut the lunch out of each window (applied via the Supabase connector; see database).

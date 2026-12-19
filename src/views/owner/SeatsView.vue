@@ -92,16 +92,18 @@ const SeatFields = defineComponent({
       const d = p.draft
       const field = (label: string, id: string, child: any) => h('div', [h('label', { class: 'label', for: id }, label), child])
       const hasInstr = !!d.instructor_id
-      const weekHours = (hrs: any) => [0, 1, 2, 3, 4, 5, 6].reduce((t, x) => {
+      const m = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5))
+      const weekHours = (hrs: any, lunchStart?: string | null, lunchMin?: number) => [0, 1, 2, 3, 4, 5, 6].reduce((t, x) => {
         const r = hrs?.[x]
         if (!r?.on || !r.start || !r.end || r.end <= r.start) return t
-        const m = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5))
-        return t + (m(r.end) - m(r.start)) / 60
+        let mins = m(r.end) - m(r.start)
+        if (lunchStart && lunchMin) mins -= Math.max(0, Math.min(m(r.end), m(lunchStart) + lunchMin) - Math.max(m(r.start), m(lunchStart)))
+        return t + mins / 60
       }, 0)
       const fmtH = (n: number) => `${Math.round(n * 10) / 10} hours`
-      const own = d.hours_source === 'instructor' && hasInstr ? 0 : weekHours(d.hours)
+      const own = d.hours_source === 'instructor' && hasInstr ? 0 : weekHours(d.hours, d.lunch_start, d.lunch_minutes)
       // Same person on other seats counts toward the same 40
-      const others = hasInstr ? p.all.filter((o: any) => o.id !== d.id && o.instructor_id === d.instructor_id && o.hours_source === 'seat').reduce((t: number, o: any) => t + weekHours(o.hours), 0) : 0
+      const others = hasInstr ? p.all.filter((o: any) => o.id !== d.id && o.instructor_id === d.instructor_id && o.hours_source === 'seat').reduce((t: number, o: any) => t + weekHours(o.hours, o.lunch_start, o.lunch_minutes), 0) : 0
       const total = own + others
       const tone = total > 40 ? 'bg-red-50 border-red-300 text-red-800' : total >= 35 ? 'bg-yellow-50 border-yellow-300 text-yellow-900' : 'bg-green-50 border-green-300 text-green-800'
       const hoursBox = d.hours_source === 'instructor' && hasInstr
@@ -146,8 +148,19 @@ const SeatFields = defineComponent({
                   h('input', { type: 'time', class: 'input max-w-[9rem]', value: r.end, disabled: !r.on, 'aria-label': `${w.t} end`, onInput: (e: any) => { r.end = e.target.value } }),
                 ])
               })),
-              hoursBox ? h('div', { class: 'mt-3' }, [hoursBox]) : null,
             ]),
+        h('div', [
+          h('p', { class: 'label' }, 'Unpaid lunch (optional)'),
+          h('div', { class: 'flex flex-wrap items-center gap-3 text-sm' }, [
+            h('select', { class: 'input max-w-[10rem]', 'aria-label': 'Lunch length', value: String(d.lunch_minutes ?? 0), onChange: (e: any) => { d.lunch_minutes = Number(e.target.value); if (d.lunch_minutes && !d.lunch_start) d.lunch_start = '12:00' } }, [
+              h('option', { value: '0' }, 'No lunch'), h('option', { value: '30' }, '30 minutes'), h('option', { value: '45' }, '45 minutes'), h('option', { value: '60' }, '1 hour'),
+            ]),
+            d.lunch_minutes ? h('span', 'starting at') : null,
+            d.lunch_minutes ? h('input', { type: 'time', class: 'input max-w-[9rem]', value: (d.lunch_start ?? '12:00').slice(0, 5), 'aria-label': 'Lunch start', onInput: (e: any) => { d.lunch_start = e.target.value } }) : null,
+          ]),
+          h('p', { class: 'text-xs text-gray-500 mt-1' }, 'No lessons are offered during lunch, and it is not counted toward the 40 hours. The instructor must be fully off duty, with no driving or calls.'),
+        ]),
+        hoursBox,
       ])
     }
   },
@@ -169,11 +182,11 @@ const zoneName = (id: string) => zones.value.find((z) => z.id === id)?.display_n
 const instructorName = (id: string) => instructors.value.find((i) => i.id === id)?.name ?? 'Instructor'
 const t5 = (t: string) => String(t).slice(0, 5)
 
-const draft = reactive<any>({ name: '', instructor_id: null, hours_source: 'seat', zone_ids: [], hours: emptyHours() })
+const draft = reactive<any>({ name: '', instructor_id: null, hours_source: 'seat', zone_ids: [], lunch_start: null, lunch_minutes: 0, hours: emptyHours() })
 
 function startNew() {
   showNew.value = !showNew.value
-  if (showNew.value) Object.assign(draft, { name: `Seat ${seats.value.length + 1}`, instructor_id: null, hours_source: 'seat', zone_ids: [], hours: emptyHours() })
+  if (showNew.value) Object.assign(draft, { name: `Seat ${seats.value.length + 1}`, instructor_id: null, hours_source: 'seat', zone_ids: [], lunch_start: null, lunch_minutes: 0, hours: emptyHours() })
 }
 
 const waitGroups = computed(() => {
@@ -266,7 +279,7 @@ async function create() {
   const bad = check(draft); if (bad) { error.value = bad; return }
   busy.value = 'new'
   try {
-    const { data, error: err } = await supabase.from('seats').insert({ name: draft.name.trim(), hours_source: draft.instructor_id ? draft.hours_source : 'seat', is_active: true }).select('id').single()
+    const { data, error: err } = await supabase.from('seats').insert({ name: draft.name.trim(), hours_source: draft.instructor_id ? draft.hours_source : 'seat', is_active: true, lunch_minutes: draft.lunch_minutes || 0, lunch_start: draft.lunch_minutes ? draft.lunch_start || '12:00' : null }).select('id').single()
     if (err) throw err
     await writeChildren(data.id, draft)
     if (draft.instructor_id) { const r = await supabase.rpc('assign_seat_instructor', { p_seat: data.id, p_instructor: draft.instructor_id }); if (r.error) throw r.error }
@@ -282,7 +295,7 @@ async function save(s: any) {
   busy.value = s.id
   try {
     const before = (await supabase.from('seats').select('instructor_id').eq('id', s.id).single()).data?.instructor_id ?? null
-    const { error: err } = await supabase.from('seats').update({ name: s.name.trim(), hours_source: s.instructor_id ? s.hours_source : 'seat', is_active: s.is_active }).eq('id', s.id)
+    const { error: err } = await supabase.from('seats').update({ name: s.name.trim(), hours_source: s.instructor_id ? s.hours_source : 'seat', is_active: s.is_active, lunch_minutes: s.lunch_minutes || 0, lunch_start: s.lunch_minutes ? s.lunch_start || '12:00' : null }).eq('id', s.id)
     if (err) throw err
     await writeChildren(s.id, s)
     let moved = 0
