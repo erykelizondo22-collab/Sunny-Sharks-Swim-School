@@ -118,24 +118,16 @@ Deno.serve(async (req) => {
       ...(groupId ? { 'metadata[group_id]': String(groupId) } : {}),
       ...(credit ? { 'metadata[credit_id]': credit.id } : {}),
     };
-    // Only the cheapest ways to pay: card (includes Apple Pay and Google Pay) and bank account (ACH, 0.8% capped at $5).
-    // Buy-now-pay-later options like Klarna cost the school more per sale, so they are not offered.
-    const createSession = (methods: string[]) => {
-      const params = new URLSearchParams(baseParams);
-      methods.forEach((m, i) => params.append(`allowed_payment_method_types[${i}]`, m));
-      return fetch('https://api.stripe.com/v1/checkout/sessions', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${stripeSecret}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: params,
-      });
-    };
-    let sessionRes = await createSession(['card', 'us_bank_account']);
-    let session = await sessionRes.json();
-    // If bank payments are not switched on in the Stripe account, fall back to card only instead of failing checkout.
-    if (!sessionRes.ok && /us_bank_account|bank account|payment method/i.test(session.error?.message ?? '')) {
-      sessionRes = await createSession(['card']);
-      session = await sessionRes.json();
-    }
+    // Card only (includes Apple Pay and Google Pay). Buy-now-pay-later options like Klarna cost the school more
+    // per sale, and bank payments are slow and can fail later, so neither is offered.
+    const params = new URLSearchParams(baseParams);
+    params.append('allowed_payment_method_types[0]', 'card');
+    const sessionRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${stripeSecret}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: params,
+    });
+    const session = await sessionRes.json();
     if (!sessionRes.ok) throw new Error(session.error?.message ?? 'Stripe error');
 
     // NOTE: credits are NOT created here. They are created by the stripe-webhook

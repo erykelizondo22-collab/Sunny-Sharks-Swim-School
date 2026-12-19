@@ -34,7 +34,6 @@
             <p class="font-semibold">{{ c.metadata?.source === 'referral' ? 'Free referral lesson' : (names[c.package_id] ?? c.package_id) }}</p>
             <span v-if="isExpired(c)" class="badge-danger">Expired</span>
             <span v-else-if="c.remaining_lessons === 0" class="badge-warning">Used up</span>
-            <span v-else-if="waiting(c) && c.metadata?.payment_processing" class="badge-warning">Bank payment processing</span>
             <span v-else-if="waiting(c)" class="badge-warning">Waiting for payment{{ c.amount_cents ? ' · ' + money(c.amount_cents) : '' }}</span>
             <span v-else class="badge-success">Active</span>
           </div>
@@ -43,15 +42,14 @@
             <div class="h-full bg-primary" :style="{ width: `${c.total_lessons ? ((c.total_lessons - c.remaining_lessons) / c.total_lessons) * 100 : 0}%` }"></div>
           </div>
           <p class="text-sm mt-2"><strong>{{ Math.max(0, c.remaining_lessons - (held[c.id] ?? 0)) }}</strong> of {{ c.total_lessons }} lessons left to book<span v-if="held[c.id]" class="text-gray-500"> · {{ held[c.id] }} booked</span></p>
-          <p v-if="c.payment_status === 'unpaid' && c.metadata?.payment_processing" class="mt-3 text-sm text-yellow-900">Your bank payment is on its way. Banks can take a few business days to confirm. Your lessons unlock as soon as it clears.</p>
-          <div v-else-if="c.payment_status === 'unpaid' && !isExpired(c) && c.remaining_lessons > 0" class="mt-3">
+          <div v-if="c.payment_status === 'unpaid' && !isExpired(c) && c.remaining_lessons > 0" class="mt-3">
             <label class="block text-sm font-medium mb-1" :for="'pkg-' + c.id">Package</label>
             <select :id="'pkg-' + c.id" class="input max-w-xs mb-3" :value="c.package_id" :disabled="payingId === c.id || switchingId === c.id" @change="switchPackage(c, ($event.target as HTMLSelectElement).value)">
               <option v-for="o in switchOptions(c)" :key="o.id" :value="o.id">{{ o.lesson_count }} {{ o.lesson_count === 1 ? 'lesson' : 'lessons' }} · {{ money(o.price_cents) }}</option>
             </select>
             <p class="text-xs text-gray-500 -mt-2 mb-3">Want more lessons? Pick a bigger package here before you pay.</p>
             <button type="button" class="btn-primary" :disabled="payingId === c.id" @click="payNow(c)">{{ payingId === c.id ? 'Opening secure checkout…' : 'Pay now' + (c.amount_cents ? ' · ' + money(c.amount_cents) : '') }}</button>
-            <p class="text-xs text-gray-500 mt-1">Pay by card or bank account through Stripe. Your lessons unlock as soon as it goes through.</p>
+            <p class="text-xs text-gray-500 mt-1">Secure card payment through Stripe. Your lessons unlock as soon as it goes through.</p>
           </div>
         </li>
       </ul>
