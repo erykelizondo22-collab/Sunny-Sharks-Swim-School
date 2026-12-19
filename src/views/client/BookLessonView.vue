@@ -1,7 +1,7 @@
 <template>
   <div class="max-w-2xl">
     <h1 class="text-3xl font-bold mb-1">Book lessons</h1>
-    <p class="text-gray-600 mb-8">Pick a swimmer, your pool and a time. Most families choose the same day and time every week. Times are set up for your area so your instructor can go from one family to the next without waiting around.</p>
+    <p class="text-gray-600 mb-8">Pick a swimmer, your pool and a time. Most families choose the same day and time every week. The times shown are the ones our instructors can actually reach, based on your pool’s address.</p>
 
     <p v-if="loading" class="text-gray-500">Loading…</p>
 
@@ -41,58 +41,85 @@
             <option v-for="c in usableCredits" :key="c.id" :value="c.id">{{ names[c.package_id] ?? (c.package_id === 'referral_1' ? 'Free referral lesson' : c.package_id) }} — {{ c.available }} available</option>
           </select>
         </div>
-        <div v-if="mode === 'once'">
-          <label class="label" for="bk-d">Date</label>
-          <input id="bk-d" v-model="form.date" type="date" class="input max-w-xs" :min="minDate" :max="maxDate" required />
-          <p class="text-xs text-gray-500 mt-1">Book at least {{ cfg.lead }} days ahead so we can confirm your instructor.<template v-if="cfg.openFrom"> We are accepting new lessons starting {{ longDate(cfg.openFrom) }}.</template></p>
+
+        <p v-if="loadingSlots" class="text-sm text-gray-500">Finding times near your pool…</p>
+
+        <!-- Nothing open in this area: waitlist -->
+        <div v-else-if="noneAtAll" class="rounded-lg border border-yellow-300 bg-yellow-50 p-5 space-y-3" role="status">
+          <template v-if="onWaitlist">
+            <p class="font-semibold text-yellow-900">You’re on the waitlist for this pool.</p>
+            <p class="text-sm text-yellow-900">We’ll email you when a time opens near you. You don’t need to do anything else.</p>
+            <button type="button" class="btn-ghost px-3 py-1 text-sm" :disabled="waitBusy" @click="leaveWait">Leave the waitlist</button>
+          </template>
+          <template v-else>
+            <p class="font-semibold text-yellow-900">We don’t have any open times for this pool yet.</p>
+            <p class="text-sm text-yellow-900">Join the waitlist and we’ll let you know as soon as a time opens near you.</p>
+            <fieldset>
+              <legend class="text-sm font-medium mb-1">Days that work for you (optional)</legend>
+              <div class="flex flex-wrap gap-3 text-sm">
+                <label v-for="d in WEEK" :key="d.n" class="flex items-center gap-1"><input v-model="waitDays" type="checkbox" class="w-4 h-4" :value="d.n" /> {{ d.t }}</label>
+              </div>
+            </fieldset>
+            <div><label class="label" for="bk-wn">Anything we should know? (optional)</label><input id="bk-wn" v-model="waitNote" class="input" maxlength="300" placeholder="e.g. after 4 pm works best" /></div>
+            <button type="button" class="btn-primary px-5 py-2" :disabled="waitBusy" @click="joinWait">{{ waitBusy ? 'Joining…' : 'Join the waitlist' }}</button>
+          </template>
         </div>
-        <div v-else class="grid sm:grid-cols-2 gap-4">
+
+        <template v-else>
+          <div v-if="mode === 'once'">
+            <label class="label" for="bk-d">Date</label>
+            <input id="bk-d" v-model="form.date" type="date" class="input max-w-xs" :min="minDate" :max="maxDate" required />
+            <p class="text-xs text-gray-500 mt-1"><template v-if="cfg.openFrom">We are accepting new lessons starting {{ longDate(cfg.openFrom) }}. </template>Pick any day, then choose from the times shown.</p>
+          </div>
+          <div v-else class="grid sm:grid-cols-2 gap-4">
+            <div>
+              <label class="label" for="bk-wd">Day of the week</label>
+              <select id="bk-wd" v-model.number="weekday" class="input" required>
+                <option v-for="w in openWeekdays" :key="w" :value="w">{{ WEEKDAYS[w] }}s</option>
+              </select>
+            </div>
+            <div>
+              <label class="label" for="bk-n">How many weeks</label>
+              <input id="bk-n" v-model.number="weeks" type="number" class="input" min="1" :max="maxWeeks" required />
+              <p class="text-xs text-gray-500 mt-1">One lesson credit per week. You have {{ chosenAvailable }} available.</p>
+            </div>
+            <p class="sm:col-span-2 text-xs text-gray-500">Your first lesson would be on {{ longDate(form.date) }}.</p>
+          </div>
+
           <div>
-            <label class="label" for="bk-wd">Day of the week</label>
-            <select id="bk-wd" v-model.number="weekday" class="input" required>
-              <option v-for="w in openWeekdays" :key="w" :value="w">{{ WEEKDAYS[w] }}s</option>
-            </select>
+            <p class="label" id="bk-t-label">Time (Eastern)</p>
+            <p v-if="!shown.length" class="text-sm text-yellow-800">No times are open on that day. Please pick another {{ mode === 'weekly' ? 'day' : 'date' }}.</p>
+            <div v-else class="flex flex-wrap gap-2" role="radiogroup" aria-labelledby="bk-t-label">
+              <button v-for="sl in shown" :key="sl.iso" type="button" role="radio" :aria-checked="form.slot === sl.iso"
+                class="rounded-lg border px-4 py-2 text-sm text-left" :class="form.slot === sl.iso ? 'border-primary bg-primary text-white' : 'border-gray-300 hover:border-primary'"
+                @click="form.slot = sl.iso">
+                <span class="font-medium">{{ sl.label }}</span>
+                <span v-if="sl.best" class="block text-xs" :class="form.slot === sl.iso ? 'text-white/90' : 'text-green-700'">Best fit</span>
+              </button>
+            </div>
+            <button v-if="hiddenCount > 0 || showAll" type="button" class="text-sm underline mt-2" @click="showAll = !showAll">{{ showAll ? 'Show fewer times' : `Show ${hiddenCount} more times` }}</button>
           </div>
-          <div>
-            <label class="label" for="bk-n">How many weeks</label>
-            <input id="bk-n" v-model.number="weeks" type="number" class="input" min="1" :max="maxWeeks" required />
-            <p class="text-xs text-gray-500 mt-1">One lesson credit per week. You have {{ chosenAvailable }} available.</p>
+
+          <div v-if="mode === 'weekly' && form.slot && plan.length" class="rounded-lg bg-gray-50 border border-gray-200 p-4 text-sm">
+            <p class="font-semibold mb-2">Your {{ planOk.length }} lesson{{ planOk.length === 1 ? '' : 's' }}, every {{ WEEKDAYS[weekday] }} at {{ clockOf(form.slot) }}</p>
+            <ul class="flex flex-wrap gap-x-4 gap-y-1">
+              <li v-for="p in plan" :key="p.date" :class="p.ok ? '' : 'text-gray-400 line-through'">{{ shortDate(p.date) }}<span v-if="!p.ok"> (not available)</span></li>
+            </ul>
           </div>
-          <p class="sm:col-span-2 text-xs text-gray-500">Your first lesson can be on {{ longDate(form.date) }} (we need at least {{ cfg.lead }} days to confirm your instructor<template v-if="cfg.openFrom"> and we are accepting new lessons starting {{ longDate(cfg.openFrom) }}</template>).</p>
-        </div>
-        <div>
-          <p class="label" id="bk-t-label">Time (Eastern)</p>
-          <p v-if="loadingSlots" class="text-sm text-gray-500">Loading times…</p>
-          <p v-else-if="!slots.length" class="text-sm text-yellow-800">We don’t have lessons in your area on that day. Please pick another {{ mode === 'weekly' ? 'day' : 'date' }}.</p>
-          <div v-else class="flex flex-wrap gap-2" role="radiogroup" aria-labelledby="bk-t-label">
-            <button v-for="sl in slots" :key="sl.startMin" type="button" role="radio" :aria-checked="form.slot === sl.startMin"
-              class="rounded-lg border px-4 py-2 text-sm text-left" :class="form.slot === sl.startMin ? 'border-primary bg-primary text-white' : 'border-gray-300 hover:border-primary'"
-              @click="form.slot = sl.startMin">
-              <span class="font-medium">{{ clock(sl.startMin) }}</span>
-              <span v-if="sl.helps" class="block text-xs" :class="form.slot === sl.startMin ? 'text-white/90' : 'text-green-700'">Helps fill our schedule</span>
-            </button>
+
+          <div class="rounded-lg bg-blue-50 border border-blue-200 p-4 text-sm text-blue-900" role="note">
+            <p class="font-semibold mb-1">Your time is held for you</p>
+            <p>The time you pick is reserved right away. We confirm your instructor before the first lesson. Lessons are {{ LESSON_MINUTES }} minutes; you can change a lesson up to {{ cutoff }} hours before it starts. You’re never charged for a lesson that doesn’t happen.</p>
           </div>
-        </div>
 
-        <div v-if="mode === 'weekly' && form.slot !== null && plan.length" class="rounded-lg bg-gray-50 border border-gray-200 p-4 text-sm">
-          <p class="font-semibold mb-2">Your {{ planOk.length }} lesson{{ planOk.length === 1 ? '' : 's' }}, every {{ WEEKDAYS[weekday] }} at {{ clock(form.slot) }}</p>
-          <ul class="flex flex-wrap gap-x-4 gap-y-1">
-            <li v-for="p in plan" :key="p.date" :class="p.ok ? '' : 'text-gray-400 line-through'">{{ shortDate(p.date) }}<span v-if="!p.ok"> (not available)</span></li>
-          </ul>
-        </div>
-
-        <div class="rounded-lg bg-yellow-50 border border-yellow-200 p-4 text-sm text-yellow-900" role="note">
-          <p class="font-semibold mb-1">Your lesson time is requested, not guaranteed yet</p>
-          <p>We run each pool time once enough families in your area have booked, so every instructor’s day is full. We confirm each month’s schedule about {{ cfg.lead }} days ahead. If we can’t run your time, we’ll offer you another nearby time, or you keep your lesson credit. You’re never charged for a lesson that doesn’t happen. Lessons are {{ LESSON_MINUTES }} minutes; you can change your request up to {{ cutoff }} hours before.</p>
-        </div>
-
-        <p v-if="needsWaiver" class="text-amber-900 bg-amber-50 border border-amber-300 rounded p-3" role="alert">This swimmer needs a signed liability waiver before lessons can be booked. <router-link :to="`/client/waiver?swimmer=${form.swimmerId}`" class="underline font-medium">Sign the waiver</router-link></p>
-        <p v-if="error" class="text-red-600" role="alert">{{ error }}</p>
-        <p v-if="success" class="text-green-700" role="status">
-          {{ doneCount > 1 ? `${doneCount} weekly lessons requested!` : 'Request received!' }} They show as “pending” until we confirm the schedule and your instructor.
-          <router-link to="/client/bookings" class="underline font-medium">View my bookings</router-link>
-        </p>
-        <button class="btn-primary w-full" :disabled="needsWaiver || submitting || form.slot === null || (mode === 'weekly' && !planOk.length)">{{ submitting ? 'Booking…' : mode === 'weekly' ? `Request ${planOk.length || ''} weekly lesson${planOk.length === 1 ? '' : 's'}` : 'Request this time' }}</button>
+          <p v-if="needsWaiver" class="text-amber-900 bg-amber-50 border border-amber-300 rounded p-3" role="alert">This swimmer needs a signed liability waiver before lessons can be booked. <router-link :to="`/client/waiver?swimmer=${form.swimmerId}`" class="underline font-medium">Sign the waiver</router-link></p>
+          <p v-if="error" class="text-red-600" role="alert">{{ error }}</p>
+          <p v-if="success" class="text-green-700" role="status">
+            {{ doneCount > 1 ? `${doneCount} weekly lessons booked!` : 'Lesson booked!' }}
+            <router-link to="/client/bookings" class="underline font-medium">View my bookings</router-link>
+          </p>
+          <button class="btn-primary w-full" :disabled="needsWaiver || submitting || !form.slot || (mode === 'weekly' && !planOk.length)">{{ submitting ? 'Booking…' : mode === 'weekly' ? `Book ${planOk.length || ''} weekly lesson${planOk.length === 1 ? '' : 's'}` : 'Book this time' }}</button>
+        </template>
       </form>
     </template>
   </div>
@@ -100,19 +127,23 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { cycleMinutes, slotsOn, windowsOn, type HoursRow } from '@/utils/slots'
 import { supabase } from '@/utils/supabase'
 import { useAuthStore } from '@/stores/auth'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { addDays, etToIso, todayET } from '@/utils/format'
 
 const LESSON_MINUTES = 30
-const display = (t: string) => {
-  const [h, m] = t.split(':').map(Number)
-  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
-}
-const clock = (min: number) => display(`${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`)
-const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`
+const TZ = 'America/New_York'
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const WEEK = [{ n: 1, t: 'Mon' }, { n: 2, t: 'Tue' }, { n: 3, t: 'Wed' }, { n: 4, t: 'Thu' }, { n: 5, t: 'Fri' }, { n: 6, t: 'Sat' }, { n: 0, t: 'Sun' }]
+
+interface Slot { iso: string; date: string; label: string; best: boolean; minute: number }
+const dateOfIso = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ })
+const clockOf = (iso: string | null) => iso ? new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TZ }) : ''
+const minuteOf = (iso: string) => Number(new Date(iso).toLocaleTimeString('en-US', { minute: '2-digit', timeZone: TZ, hour12: false }))
+const dowOf = (d: string) => new Date(`${d}T12:00:00`).getDay()
+const longDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+const shortDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 
 const auth = useAuthStore()
 const siteConfig = useSiteConfigStore()
@@ -124,80 +155,137 @@ const addresses = ref<any[]>([])
 const credits = ref<any[]>([])
 const names = ref<Record<string, string>>({})
 const loading = ref(true)
+const loadingSlots = ref(false)
 const submitting = ref(false)
 const error = ref('')
 const success = ref(false)
-const cfg = reactive({ lead: 30, horizon: 90, buffer: 5, grid: 5, breakOn: false, breakAfter: 240, breakMin: 30, openFrom: '' })
+const cfg = reactive({ lead: 30, horizon: 90, openFrom: '' })
 const minDate = computed(() => {
   const byLead = addDays(todayET(), cfg.lead)
   return cfg.openFrom && cfg.openFrom > byLead ? cfg.openFrom : byLead
 })
 const maxDate = computed(() => addDays(todayET(), cfg.horizon))
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const mode = ref<'weekly' | 'once'>('weekly')
 const weekday = ref(1)
 const weeks = ref(4)
 const doneCount = ref(0)
-const dowOf = (d: string) => new Date(`${d}T12:00:00`).getDay()
-const longDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
-const shortDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-const form = reactive<{ swimmerId: string; addressId: string; creditId: string; date: string; slot: number | null }>({ swimmerId: '', addressId: '', creditId: '', date: addDays(todayET(), 30), slot: null })
-const hoursRows = ref<HoursRow[]>([])
-const slots = ref<{ startMin: number; endMin: number; helps: boolean }[]>([])
-const loadingSlots = ref(false)
-const zoneOf = (id: string) => addresses.value.find((a) => a.id === id)?.zone_id as string | undefined
+const showAll = ref(false)
+const form = reactive<{ swimmerId: string; addressId: string; creditId: string; date: string; slot: string | null }>({ swimmerId: '', addressId: '', creditId: '', date: '', slot: null })
 
-const daySlots = (date: string) => slotsOn(hoursRows.value, date, LESSON_MINUTES, cycleMinutes(LESSON_MINUTES, 8, cfg.buffer, cfg.grid), cfg.breakOn ? { after: cfg.breakAfter, minutes: cfg.breakMin } : undefined)
+// Open times from the next ~month, grouped by date
+const byDate = ref<Record<string, Slot[]>>({})
+const rangeLoaded = ref(false)
+const onWaitlist = ref(false)
+const waitBusy = ref(false)
+const waitDays = ref<number[]>([])
+const waitNote = ref('')
 
-/** First date on or after the earliest bookable day that falls on this weekday */
-function firstOn(wd: number): string {
-  let d = minDate.value
-  for (let i = 0; i < 7 && dowOf(d) !== wd; i++) d = addDays(d, 1)
-  return d
-}
-/** Weekdays on which we have lessons */
-const openWeekdays = computed(() => [1, 2, 3, 4, 5, 6, 0].filter((w) => windowsOn(hoursRows.value, firstOn(w)).length))
+const noneAtAll = computed(() => rangeLoaded.value && !Object.keys(byDate.value).length)
+const openWeekdays = computed(() => {
+  const set = new Set(Object.keys(byDate.value).map(dowOf))
+  return [1, 2, 3, 4, 5, 6, 0].filter((w) => set.has(w))
+})
+const firstOn = (wd: number) => Object.keys(byDate.value).sort().find((d) => dowOf(d) === wd) ?? minDate.value
+const daySlots = computed(() => byDate.value[form.date] ?? [])
+// Show the best fits and the quarter hours first; everything else behind "show more"
+const isMain = (s: Slot) => s.best || s.minute % 15 === 0
+const shown = computed(() => (showAll.value ? daySlots.value : daySlots.value.filter(isMain)))
+const hiddenCount = computed(() => daySlots.value.length - daySlots.value.filter(isMain).length)
+
 const chosenAvailable = computed(() => credits.value.find((c) => c.id === form.creditId)?.available ?? 0)
-const maxWeeks = computed(() => Math.max(1, Math.min(chosenAvailable.value, Math.floor((new Date(`${maxDate.value}T12:00:00`).getTime() - new Date(`${minDate.value}T12:00:00`).getTime()) / 86400000 / 7) + 1)))
-/** One lesson per week at the chosen time; weeks where that time isn't offered are skipped */
+const maxWeeks = computed(() => Math.max(1, Math.min(chosenAvailable.value, Math.floor((new Date(`${maxDate.value}T12:00:00`).getTime() - new Date(`${form.date || minDate.value}T12:00:00`).getTime()) / 86400000 / 7) + 1)))
+
+const planChecked = ref<Record<string, boolean>>({})
 const plan = computed(() => {
-  if (mode.value !== 'weekly' || form.slot === null) return [] as { date: string; ok: boolean }[]
-  const out: { date: string; ok: boolean }[] = []
+  if (mode.value !== 'weekly' || !form.slot) return [] as { date: string; iso: string; ok: boolean }[]
+  const out: { date: string; iso: string; ok: boolean }[] = []
   for (let i = 0; i < Math.max(1, weeks.value || 1); i++) {
     const date = addDays(form.date, 7 * i)
     if (date > maxDate.value) break
-    out.push({ date, ok: daySlots(date).some((x) => x.startMin === form.slot) })
+    // Same clock time each week (keeps the time of day across daylight saving changes)
+    const hhmm = clockParts(form.slot)
+    const iso = i === 0 ? new Date(form.slot).toISOString() : etToIso(date, hhmm)
+    out.push({ date, iso, ok: i === 0 ? true : planChecked.value[iso] ?? false })
   }
   return out
 })
 const planOk = computed(() => plan.value.filter((p) => p.ok).slice(0, chosenAvailable.value))
 
-function setMode(m: 'weekly' | 'once') { mode.value = m; success.value = false; error.value = ''; if (m === 'weekly') form.date = firstOn(weekday.value) }
-watch(weekday, (w) => { if (mode.value === 'weekly') form.date = firstOn(w) })
-watch(maxWeeks, (m) => { if (weeks.value > m) weeks.value = m })
-
-/** The times offered for the chosen pool and date, and which ones help the pool run with no gaps */
-async function loadSlots() {
-  form.slot = null
-  const zone = zoneOf(form.addressId)
-  if (!zone || !form.date) { slots.value = []; return }
-  loadingSlots.value = true
-  const day = daySlots(form.date)
-  const { data } = day.length ? await supabase.rpc('pool_slot_counts', { p_zone: zone, p_from: form.date, p_to: form.date }) : { data: [] }
-  const counts = new Map<number, number>()
-  for (const r of (data ?? []) as any[]) {
-    const d = new Date(r.slot_start)
-    const et = new Date(d.toLocaleString('en-US', { timeZone: 'America/New_York' }))
-    counts.set(et.getHours() * 60 + et.getMinutes(), r.n)
-  }
-  const top = Math.max(0, ...day.map((s) => counts.get(s.startMin) ?? 0))
-  // A time helps when the pool already needs an instructor then but has an open spot in a quieter slot
-  slots.value = day.map((s) => ({ startMin: s.startMin, endMin: s.endMin, helps: top > 0 && (counts.get(s.startMin) ?? 0) < top }))
-  loadingSlots.value = false
+function clockParts(iso: string) {
+  const [h, m] = new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: TZ, hour12: false }).split(':')
+  return `${h}:${m}`
 }
-watch(() => [form.addressId, form.date], loadSlots)
+async function checkPlan() {
+  planChecked.value = {}
+  if (mode.value !== 'weekly' || !form.slot || !form.addressId) return
+  const hhmm = clockParts(form.slot)
+  const isos: string[] = []
+  for (let i = 1; i < Math.max(1, weeks.value || 1); i++) {
+    const date = addDays(form.date, 7 * i)
+    if (date > maxDate.value) break
+    isos.push(etToIso(date, hhmm))
+  }
+  if (!isos.length) return
+  const { data } = await supabase.rpc('slots_ok', { p_address: form.addressId, p_starts: isos, p_minutes: LESSON_MINUTES })
+  const m: Record<string, boolean> = {}
+  for (const r of (data ?? []) as any[]) m[new Date(r.slot_start).toISOString()] = !!r.ok
+  planChecked.value = m
+}
+watch(() => [form.slot, weeks.value, form.date, form.addressId, mode.value], checkPlan)
 
-// A credit is only available if it isn't already spoken for by upcoming bookings
+function setMode(m: 'weekly' | 'once') { mode.value = m; success.value = false; error.value = ''; form.slot = null; if (m === 'weekly') form.date = firstOn(weekday.value); else form.date = form.date || Object.keys(byDate.value).sort()[0] || minDate.value; ensureDate() }
+watch(weekday, (w) => { if (mode.value === 'weekly') { form.date = firstOn(w); form.slot = null } })
+watch(maxWeeks, (m) => { if (weeks.value > m) weeks.value = m })
+watch(() => form.date, () => { form.slot = null; showAll.value = false; ensureDate() })
+
+function toSlots(rows: any[]): Slot[] {
+  return rows.map((r) => ({ iso: new Date(r.slot_start).toISOString(), date: dateOfIso(r.slot_start), label: clockOf(r.slot_start), best: !!r.best, minute: minuteOf(r.slot_start) }))
+}
+
+/** Load the next 31 days of open times for the chosen pool */
+async function loadRange() {
+  form.slot = null
+  rangeLoaded.value = false
+  byDate.value = {}
+  if (!form.addressId) return
+  loadingSlots.value = true
+  const from = minDate.value
+  const { data, error: err } = await supabase.rpc('get_open_slots', { p_address: form.addressId, p_from: from, p_to: addDays(from, 31), p_minutes: LESSON_MINUTES })
+  if (err) error.value = err.message
+  const map: Record<string, Slot[]> = {}
+  for (const s of toSlots((data ?? []) as any[])) (map[s.date] ??= []).push(s)
+  byDate.value = map
+  rangeLoaded.value = true
+  loadingSlots.value = false
+  const { data: w } = await supabase.from('waitlist').select('id').eq('address_id', form.addressId).eq('status', 'waiting').limit(1)
+  onWaitlist.value = !!w?.length
+  const days = openWeekdays.value
+  weekday.value = days.includes(weekday.value) ? weekday.value : (days[0] ?? 1)
+  weeks.value = Math.max(1, Math.min(4, maxWeeks.value))
+  form.date = mode.value === 'weekly' ? firstOn(weekday.value) : (Object.keys(map).sort()[0] ?? minDate.value)
+}
+/** For a single-lesson date outside the loaded month, fetch just that day */
+async function ensureDate() {
+  if (!form.date || !form.addressId || byDate.value[form.date] || form.date < minDate.value || form.date > maxDate.value) return
+  const { data } = await supabase.rpc('get_open_slots', { p_address: form.addressId, p_from: form.date, p_to: form.date, p_minutes: LESSON_MINUTES })
+  byDate.value = { ...byDate.value, [form.date]: toSlots((data ?? []) as any[]) }
+}
+watch(() => form.addressId, () => { if (!loading.value) loadRange() })
+
+async function joinWait() {
+  waitBusy.value = true; error.value = ''
+  const { error: err } = await supabase.rpc('join_waitlist', { p_address: form.addressId, p_swimmer: form.swimmerId || null, p_weekdays: waitDays.value, p_note: waitNote.value })
+  waitBusy.value = false
+  if (err) { error.value = err.message; return }
+  onWaitlist.value = true
+}
+async function leaveWait() {
+  waitBusy.value = true
+  await supabase.rpc('leave_waitlist', { p_address: form.addressId })
+  waitBusy.value = false
+  onWaitlist.value = false
+}
+
 const usableCredits = computed(() => credits.value.filter((c) => c.available > 0))
 const needsWaiver = computed(() => !!form.swimmerId && !signedIds.value.has(form.swimmerId))
 const blockers = computed(() => {
@@ -233,51 +321,34 @@ async function load() {
   form.swimmerId = swimmers.value[0]?.id ?? ''
   form.addressId = addresses.value[0]?.id ?? ''
   form.creditId = usableCredits.value[0]?.id ?? ''
-  const [conf, hrs] = await Promise.all([supabase.rpc('pool_config'), supabase.from('operating_hours').select('start_date, end_date, weekday, open_time, close_time')])
+  const conf = await supabase.rpc('pool_config')
   const pc: any = conf.data ?? {}
   cfg.lead = Number(pc.min_booking_lead_days ?? 30); cfg.horizon = Number(pc.max_booking_days ?? 90)
-  cfg.buffer = Number(pc.buffer_minutes ?? 5); cfg.grid = Number(pc.start_grid_minutes ?? 5)
   cfg.openFrom = typeof pc.bookings_open_from === 'string' ? pc.bookings_open_from : ''
-  cfg.breakOn = !!pc.break_rule?.enabled; cfg.breakAfter = Number(pc.break_rule?.after_minutes ?? 240); cfg.breakMin = Number(pc.break_rule?.minutes ?? 30)
-  hoursRows.value = (hrs.data ?? []) as HoursRow[]
-  // Start on the first open day at or after the earliest bookable date
-  let d = minDate.value
-  for (let i = 0; i < 21 && !windowsOn(hoursRows.value, d).length; i++) d = addDays(d, 1)
-  form.date = d
-  const days = openWeekdays.value
-  weekday.value = days.includes(dowOf(d)) ? dowOf(d) : (days[0] ?? 1)
-  weeks.value = Math.max(1, Math.min(4, maxWeeks.value))
-  if (mode.value === 'weekly') form.date = firstOn(weekday.value)
   loading.value = false
-  await loadSlots()
+  await loadRange()
 }
 
 async function submit() {
   error.value = ''; success.value = false
   if (!auth.user) return
-  const address = addresses.value.find((a) => a.id === form.addressId)
   const credit = credits.value.find((c) => c.id === form.creditId)
-  if (!address || !credit) { error.value = 'Please choose a pool and a credit.'; return }
-
-  if (form.slot === null) { error.value = 'Please pick a time.'; return }
-
-  const { data: zoneRow } = await supabase.from('client_addresses').select('zone_id').eq('id', address.id).single()
-  const dates = mode.value === 'weekly' ? planOk.value.map((p) => p.date) : [form.date]
-  if (!dates.length) { error.value = 'None of those weeks has that time available.'; return }
-  const rows = dates.map((d) => {
-    const start = etToIso(d, hhmm(form.slot as number))
-    return {
-      client_id: auth.user!.id, swimmer_id: form.swimmerId, address_id: address.id, credit_id: credit.id,
-      package_id: credit.package_id, zone_id: zoneRow?.zone_id, status: 'pending', scheduled_start: start,
-      scheduled_end: new Date(new Date(start).getTime() + LESSON_MINUTES * 60000).toISOString(),
-    }
-  })
+  if (!form.addressId || !credit) { error.value = 'Please choose a pool and a credit.'; return }
+  if (!form.slot) { error.value = 'Please pick a time.'; return }
+  const starts = mode.value === 'weekly' ? planOk.value.map((p) => p.iso) : [form.slot]
+  if (!starts.length) { error.value = 'None of those weeks has that time available.'; return }
   submitting.value = true
-  const { error: err } = await supabase.from('bookings').insert(rows)
+  let ok = 0
+  const failed: string[] = []
+  for (const iso of starts) {
+    const { error: err } = await supabase.rpc('book_lesson_slot', { p_swimmer: form.swimmerId, p_address: form.addressId, p_credit: form.creditId, p_start: iso, p_minutes: LESSON_MINUTES })
+    if (err) failed.push(`${shortDate(dateOfIso(iso))}: ${err.message}`)
+    else ok++
+  }
   submitting.value = false
-  if (err) { error.value = err.message; return }
-  doneCount.value = rows.length
-  success.value = true
+  doneCount.value = ok
+  success.value = ok > 0
+  if (failed.length) error.value = failed.length === starts.length ? failed[0] : `${ok} booked. These could not be booked: ${failed.join('; ')}`
   await load()
 }
 

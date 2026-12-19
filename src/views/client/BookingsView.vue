@@ -40,12 +40,14 @@
             <p v-if="!canChange(b)" class="mt-3 text-sm text-gray-500">Rescheduling closes {{ Math.max(24, cutoff) }} hours before the lesson.<template v-if="feeFor(b)"> Cancelling now costs a late fee of {{ money(feeFor(b)) }}.</template></p>
 
             <form v-if="resched.id === b.id" class="mt-4 border-t border-gray-100 pt-4 flex flex-wrap items-end gap-3" @submit.prevent="doReschedule(b)">
-              <div><label class="label" :for="`rd-${b.id}`">New date</label><input :id="`rd-${b.id}`" v-model="resched.date" type="date" class="input" :min="minDate" required /></div>
+              <div><label class="label" :for="`rd-${b.id}`">New date</label><input :id="`rd-${b.id}`" v-model="resched.date" type="date" class="input" :min="minDate" required @change="loadResched(b)" /></div>
               <div>
-                <label class="label" :for="`rt-${b.id}`">{{ b.time_pending ? 'I’m free between' : 'New time' }}</label>
-                <select :id="`rt-${b.id}`" v-model="resched.time" class="input"><option v-for="t in SLOTS" :key="t" :value="t">{{ display(t) }}<template v-if="b.time_pending"> – {{ display(plus(t, 120)) }}</template></option></select>
+                <label class="label" :for="`rt-${b.id}`">New time</label>
+                <p v-if="reschedLoading" class="text-sm text-gray-500 py-3">Finding times…</p>
+                <select v-else-if="reschedSlots.length" :id="`rt-${b.id}`" v-model="resched.time" class="input" required><option v-for="t in reschedSlots" :key="t.iso" :value="t.iso">{{ t.label }}</option></select>
+                <p v-else class="text-sm text-yellow-800 py-3">No times open that day. Try another date.</p>
               </div>
-              <button class="btn-primary px-5 py-3" :disabled="busy === b.id">{{ busy === b.id ? 'Saving…' : 'Confirm' }}</button>
+              <button class="btn-primary px-5 py-3" :disabled="busy === b.id || !resched.time">{{ busy === b.id ? 'Saving…' : 'Confirm' }}</button>
               <button type="button" class="btn-ghost px-4 py-3" @click="resched.id = ''">Never mind</button>
             </form>
           </li>
@@ -75,10 +77,6 @@ import { useClientStore } from '@/stores/client'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { addDays, dateET, etToIso, fmtDate, fmtDateTime, fmtTime, label, statusBadge, todayET } from '@/utils/format'
 
-const SLOTS: string[] = []
-for (let m = 8 * 60; m <= 18 * 60; m += 30) SLOTS.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`)
-const plus = (t: string, mins: number) => { const [h, m] = t.split(':').map(Number); const x = h * 60 + m + mins; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}` }
-const display = (t: string) => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` }
 
 const store = useClientStore()
 const siteConfig = useSiteConfigStore()
@@ -91,7 +89,9 @@ const busy = ref('')
 const error = ref('')
 const notice = ref('')
 const minDate = addDays(todayET(), 1)
-const resched = reactive({ id: '', date: minDate, time: '09:00' })
+const resched = reactive({ id: '', date: minDate, time: '' })
+const reschedSlots = ref<{ iso: string; label: string }[]>([])
+const reschedLoading = ref(false)
 
 // Soonest lesson first, grouped under a month heading
 const upcoming = computed(() => bookings.value
@@ -123,7 +123,7 @@ const canChange = (b: any) => new Date(b.scheduled_start).getTime() - Date.now()
 
 async function load() {
   const [b, i] = await Promise.all([
-    supabase.from('bookings').select('id, status, scheduled_start, scheduled_end, window_start, window_end, time_pending, instructor_id, swimmer:swimmers(nickname), address:client_addresses(label, city)').order('scheduled_start'),
+    supabase.from('bookings').select('id, address_id, status, scheduled_start, scheduled_end, window_start, window_end, time_pending, instructor_id, swimmer:swimmers(nickname), address:client_addresses(label, city)').order('scheduled_start'),
     supabase.from('my_instructors').select('id, full_name'),
   ])
   if (b.error) error.value = b.error.message
@@ -134,30 +134,35 @@ async function load() {
   loading.value = false
 }
 
+async function loadResched(b: any) {
+  resched.time = ''; reschedSlots.value = []
+  if (!resched.date || !b.address_id) return
+  reschedLoading.value = true
+  const len = Math.round((new Date(b.scheduled_end).getTime() - new Date(b.scheduled_start).getTime()) / 60000)
+  const { data, error: err } = await supabase.rpc('get_open_slots', { p_address: b.address_id, p_from: resched.date, p_to: resched.date, p_minutes: len, p_exclude: b.id })
+  reschedLoading.value = false
+  if (err) { error.value = err.message; return }
+  reschedSlots.value = ((data ?? []) as any[]).map((r) => ({ iso: new Date(r.slot_start).toISOString(), label: new Date(r.slot_start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }) }))
+  resched.time = reschedSlots.value[0]?.iso ?? ''
+}
+
 function openReschedule(b: any) {
   resched.id = b.id
   resched.date = dateET(b.scheduled_start) > minDate ? dateET(b.scheduled_start) : minDate
-  resched.time = '09:00'
+  error.value = ''
+  loadResched(b)
 }
 
 async function doReschedule(b: any) {
   error.value = ''; notice.value = ''; busy.value = b.id
   try {
-    const start = etToIso(resched.date, resched.time)
-    const len = new Date(b.scheduled_end).getTime() - new Date(b.scheduled_start).getTime()
-    if (b.time_pending) {
-      // Still waiting for an exact time: just move the window
-      const { error: err } = await supabase.from('bookings').update({ window_start: start, window_end: new Date(new Date(start).getTime() + 120 * 60000).toISOString() }).eq('id', b.id)
-      if (err) throw err
-      notice.value = 'Your window was updated.'; resched.id = ''
-      await load(); return
-    }
-    await store.reschedule(b.id, start, new Date(new Date(start).getTime() + len).toISOString())
+    const { error: err } = await supabase.rpc('reschedule_lesson_slot', { p_booking: b.id, p_start: resched.time })
+    if (err) throw err
     notice.value = 'Lesson rescheduled.'
     resched.id = ''
     await load()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Could not reschedule'
+    error.value = e instanceof Error ? e.message : (e as any)?.message ?? 'Could not reschedule'
   } finally { busy.value = '' }
 }
 

@@ -54,6 +54,7 @@ export const OWNER_NAV: NavSet = {
   primary: [
     { to: '/owner/dashboard', label: 'Home', icon: I.home },
     { to: '/owner/lessons', label: 'Lessons', icon: I.calendar },
+    { to: '/owner/seats', label: 'Seats', icon: I.calendar },
     { to: '/owner/routes', label: 'Routes', icon: I.map },
     { to: '/owner/clients', label: 'Clients', icon: I.users },
   ],

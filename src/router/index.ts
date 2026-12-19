@@ -71,6 +71,7 @@ const ClientWaiver = () => import('@/views/client/WaiverView.vue')
 const OwnerInstructors = () => import('@/views/owner/InstructorsView.vue')
 const OwnerPackages = () => import('@/views/owner/PackagesView.vue')
 const OwnerZones = () => import('@/views/owner/ZonesView.vue')
+const OwnerSeats = () => import('@/views/owner/SeatsView.vue')
 const OwnerSettings = () => import('@/views/owner/SettingsView.vue')
 
 const routes = [
@@ -175,6 +176,7 @@ const routes = [
       { path: 'instructors', component: OwnerInstructors, name: 'owner-instructors' },
       { path: 'packages', component: OwnerPackages, name: 'owner-packages' },
       { path: 'zones', component: OwnerZones, name: 'owner-zones' },
+      { path: 'seats', component: OwnerSeats, name: 'owner-seats' },
       { path: 'settings', component: OwnerSettings, name: 'owner-settings' },
     ],
   },
