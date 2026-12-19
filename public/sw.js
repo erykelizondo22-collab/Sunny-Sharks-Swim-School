@@ -1,5 +1,5 @@
 // Sunny Sharks service worker: lets the app install and open fast. It never caches data (Supabase, Stripe, Google) or any sign-in.
-const V = 'ss-v1'
+const V = 'ss-v2'
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim()))
@@ -16,6 +16,7 @@ self.addEventListener('fetch', (e) => {
   }
   if (u.pathname.startsWith('/assets/') || u.pathname.startsWith('/icons/')) {
     // Built files have a hash in their name, so a cached copy is always the right one
-    e.respondWith(caches.match(r).then((m) => m || fetch(r).then((res) => { const c = res.clone(); caches.open(V).then((x) => x.put(r, c)); return res })))
+    // Only keep a real file: a missing file must never be saved (it would come back as a page and break the app until the cache clears)
+    e.respondWith(caches.match(r).then((m) => m || fetch(r).then((res) => { const ct = res.headers.get('content-type') || ''; if (res.ok && !ct.includes('text/html')) { const c = res.clone(); caches.open(V).then((x) => x.put(r, c)) } return res })))
   }
 })

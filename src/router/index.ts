@@ -193,6 +193,19 @@ const router = createRouter({
   },
 })
 
+// After a new release, an open tab can still point at page files that no longer exist, so the click does nothing.
+// Reload once onto the page that was asked for; it then loads the new files.
+router.onError((err, to) => {
+  const msg = String((err as any)?.message ?? err)
+  if (/dynamically imported module|Importing a module script failed|Loading chunk|error loading dynamically/i.test(msg)) {
+    try {
+      const k = 'ss_chunk_reload'
+      const last = Number(sessionStorage.getItem(k) ?? 0)
+      if (Date.now() - last > 15000) { sessionStorage.setItem(k, String(Date.now())); window.location.assign(to.fullPath); return }
+    } catch { window.location.assign(to.fullPath) }
+  }
+})
+
 router.beforeEach(async (to, _from, next) => {
   const authStore = useAuthStore()
 

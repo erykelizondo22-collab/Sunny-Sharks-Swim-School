@@ -15,12 +15,21 @@ export const useAuthStore = defineStore('auth', () => {
   const isInstructor = computed(() => userRole.value === 'instructor')
   const isOwner = computed(() => userRole.value === 'owner')
 
-  async function initialize() {
-    if (initialized.value) return
+  // One shared start-up, so two quick clicks never run it twice, and it can never hang a page forever
+  let starting: Promise<void> | null = null
+  function initialize() {
+    if (initialized.value) return Promise.resolve()
+    if (!starting) starting = runInitialize()
+    return starting
+  }
 
+  async function runInitialize() {
     loading.value = true
     try {
-      const { data: { session: currentSession } } = await supabase.auth.getSession()
+      const { data: { session: currentSession } } = await Promise.race([
+        supabase.auth.getSession(),
+        new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Sign-in check timed out')), 8000)),
+      ])
       session.value = currentSession
 
       if (currentSession?.user) {
@@ -49,17 +58,12 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function fetchProfile(userId: string) {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .maybeSingle()
-
-    if (error) {
+    // A short network hiccup must not log the role out (that sent owners to the client pages), so retry and keep what we had
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle()
+      if (!error) { user.value = data; return }
       console.error('Failed to fetch profile:', error)
-      user.value = null
-    } else {
-      user.value = data
+      await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
     }
   }
 
