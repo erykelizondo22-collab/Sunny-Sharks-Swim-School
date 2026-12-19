@@ -2,7 +2,7 @@
   <div>
     <h1 class="text-3xl font-bold mb-2">Clients</h1>
     <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
-      <p class="text-gray-600 max-w-2xl">Everyone with a parent account, their swimmers, pool addresses and lesson credits. You can add families yourself, fix their contact details, and book lessons for them.</p>
+      <p class="text-gray-600 max-w-2xl">Everyone with a parent account, their swimmers, pool addresses, lessons and what they have paid. You can add families yourself, fix their contact details, book lessons for them, and mark a package paid when they pay you in cash or Zelle.</p>
       <button type="button" class="btn-primary px-5 py-3" @click="showNew = !showNew">{{ showNew ? 'Close' : '+ Add a client' }}</button>
     </div>
     <p v-if="error" class="text-red-600 mb-4" role="alert">{{ error }}</p>
@@ -23,12 +23,13 @@
     <div class="grid lg:grid-cols-3 gap-6">
       <div class="lg:col-span-1">
         <label class="label" for="q">Search</label>
-        <input id="q" v-model="query" class="input mb-4" placeholder="Name or email" />
+        <input id="q" v-model="query" class="input mb-3" placeholder="Name or email" />
+        <label class="flex items-center gap-2 text-sm mb-4"><input v-model="onlyUnpaid" type="checkbox" /> Only clients who owe me <span v-if="owedClients" class="text-gray-500">({{ owedClients }} · {{ money(owedTotal) }})</span></label>
         <p v-if="loading" class="text-gray-500">Loading…</p>
         <ul class="card divide-y divide-gray-100 max-h-[70vh] overflow-y-auto">
           <li v-for="c in filtered" :key="c.id">
             <button type="button" class="w-full text-left px-4 py-3 hover:bg-gray-50" :class="selected?.id === c.id ? 'bg-primary-50' : ''" @click="select(c)">
-              <p class="font-medium">{{ c.full_name || 'No name' }}</p>
+              <p class="font-medium">{{ c.full_name || 'No name' }} <span v-if="owed[c.id]" class="badge-warning ml-1">Owes {{ money(owed[c.id]) }}</span></p>
               <p class="text-sm text-gray-500">{{ c.email }}</p>
             </button>
           </li>
@@ -98,24 +99,58 @@
           </div>
 
           <div class="card p-6">
-            <h3 class="font-semibold mb-3">Lesson credits</h3>
-            <p v-if="!detail.credits.length" class="text-gray-500 text-sm">No credits.</p>
-            <ul class="space-y-1 text-sm mb-4">
-              <li v-for="c in detail.credits" :key="c.id">
-                {{ c.package_id }} · <strong>{{ c.remaining_lessons }}</strong> / {{ c.total_lessons }} left · bought {{ fmtDate(c.purchased_at) }}
-                <span v-if="c.metadata?.granted_by_owner" class="badge-accent ml-1">complimentary</span>
-                <span v-if="!c.is_active" class="text-gray-400"> (inactive)</span>
+            <h3 class="font-semibold mb-1">Lessons and payments</h3>
+            <p class="text-sm text-gray-500 mb-3">Everything here is usable for booking right away, paid or not. Not paid just means they still owe you.</p>
+            <p v-if="!detail.credits.length" class="text-gray-500 text-sm">Nothing yet.</p>
+            <ul class="divide-y divide-gray-100 text-sm mb-4">
+              <li v-for="c in detail.credits" :key="c.id" class="py-3 flex flex-wrap items-center justify-between gap-2" :class="!c.is_active ? 'opacity-60' : ''">
+                <div>
+                  <p><strong>{{ pkgName(c.package_id) }}</strong> · <strong>{{ c.remaining_lessons }}</strong> of {{ c.total_lessons }} lesson{{ c.total_lessons === 1 ? '' : 's' }} left<span v-if="!c.is_active" class="text-gray-400"> (inactive)</span></p>
+                  <p class="text-gray-500">Added {{ fmtDate(c.purchased_at) }}<template v-if="c.payment_status === 'paid' && c.paid_at"> · paid {{ fmtDate(c.paid_at) }}</template></p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span v-if="c.payment_status === 'free'" class="badge-accent">Free</span>
+                  <span v-else-if="c.payment_status === 'paid'" class="badge-success">Paid {{ money(c.amount_cents) }} · {{ methodLabel(c.payment_method) }}</span>
+                  <template v-else>
+                    <span class="badge-warning">Not paid {{ money(c.amount_cents) }}</span>
+                    <button type="button" class="btn-outline px-3 py-1 text-sm" :disabled="payingId === c.id" @click="markPaid(c, 'cash')">Paid cash</button>
+                    <button type="button" class="btn-outline px-3 py-1 text-sm" :disabled="payingId === c.id" @click="markPaid(c, 'zelle')">Paid Zelle</button>
+                    <button type="button" class="btn-outline px-3 py-1 text-sm" :disabled="payingId === c.id" @click="markPaid(c, 'other')">Paid other</button>
+                  </template>
+                  <button v-if="c.payment_status === 'paid' && ['cash', 'zelle', 'other'].includes(c.payment_method)" type="button" class="text-sm text-primary hover:underline" :disabled="payingId === c.id" @click="markUnpaid(c)">Undo</button>
+                </div>
               </li>
             </ul>
-            <form class="flex flex-wrap items-end gap-3 border-t border-gray-100 pt-4" @submit.prevent="grant">
-              <div>
-                <label class="label" for="g-pkg">Give complimentary lessons</label>
-                <select id="g-pkg" v-model="grantPkg" class="input">
-                  <option v-for="p in packages" :key="p.id" :value="p.id">{{ p.name }}</option>
-                </select>
+
+            <form class="border-t border-gray-100 pt-4 space-y-3" @submit.prevent="grant">
+              <div class="flex flex-wrap items-center gap-4">
+                <span class="label mb-0">Add for this family:</span>
+                <label><input v-model="addMode" type="radio" value="package" /> A package</label>
+                <label><input v-model="addMode" type="radio" value="free" /> Free lessons</label>
               </div>
-              <div class="w-28"><label class="label" for="g-n">Lessons</label><input id="g-n" v-model.number="grantCount" type="number" min="1" max="50" class="input" /></div>
-              <button class="btn-primary px-5 py-3" :disabled="granting">{{ granting ? 'Adding…' : 'Add credit' }}</button>
+              <div v-if="addMode === 'package'" class="flex flex-wrap items-end gap-3">
+                <div>
+                  <label class="label" for="g-pkg">Package</label>
+                  <select id="g-pkg" v-model="grantPkg" class="input">
+                    <option v-for="p in sellable" :key="p.id" :value="p.id">{{ p.name }} · {{ p.lesson_count }} lesson{{ p.lesson_count === 1 ? '' : 's' }} · {{ dollars(p.price_cents) }}</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="label" for="g-pay">Payment</label>
+                  <select id="g-pay" v-model="grantPay" class="input">
+                    <option value="unpaid">Not paid yet</option>
+                    <option value="cash">Paid in cash</option>
+                    <option value="zelle">Paid with Zelle</option>
+                    <option value="other">Paid another way</option>
+                  </select>
+                </div>
+                <button class="btn-primary px-5 py-3" :disabled="granting">{{ granting ? 'Adding…' : 'Add package' }}</button>
+              </div>
+              <div v-else class="flex flex-wrap items-end gap-3">
+                <div class="w-32"><label class="label" for="g-n">Free lessons</label><input id="g-n" v-model.number="grantCount" type="number" min="1" max="50" class="input" /></div>
+                <button class="btn-primary px-5 py-3" :disabled="granting">{{ granting ? 'Adding…' : 'Give free lessons' }}</button>
+                <p class="text-sm text-gray-500 basis-full">Free lessons cost you the instructor's pay but bring in no money, so they count as $0 revenue.</p>
+              </div>
             </form>
           </div>
 
@@ -139,10 +174,9 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { supabase } from '@/utils/supabase'
 import { ownerManageUser } from '@/utils/supabase'
-import { SKILL_LEVELS, fmtDate, fmtDateTime, label, statusBadge, titleCase } from '@/utils/format'
+import { SKILL_LEVELS, dollars, fmtDate, fmtDateTime, label, money, statusBadge, titleCase } from '@/utils/format'
 
 const clients = ref<any[]>([])
-const packages = ref<any[]>([])
 const selected = ref<any | null>(null)
 const detail = reactive<{ swimmers: any[]; credits: any[]; bookings: any[]; addresses: any[] }>({ swimmers: [], credits: [], bookings: [], addresses: [] })
 const AGE_GROUPS = ['Under 3', '3–5', '6–8', '9–12', 'Teen', 'Adult']
@@ -165,11 +199,49 @@ const error = ref('')
 const grantPkg = ref('')
 const grantCount = ref(1)
 const granting = ref(false)
+const addMode = ref<'package' | 'free'>('package')
+const grantPay = ref<'unpaid' | 'cash' | 'zelle' | 'other'>('unpaid')
+const payingId = ref('')
+const onlyUnpaid = ref(false)
+const owed = ref<Record<string, number>>({})
+const allPackages = ref<any[]>([])
+const sellable = computed(() => allPackages.value.filter((p) => p.is_active && p.price_cents > 0 && p.id !== 'group_8'))
+const pkgName = (id: string) => (id === 'gift_lessons' ? 'Free lessons' : allPackages.value.find((p) => p.id === id)?.name ?? id)
+const methodLabel = (m: string | null) => ({ card: 'card', cash: 'cash', zelle: 'Zelle', other: 'other', referral: 'referral', gift: 'gift' } as Record<string, string>)[m ?? ''] ?? ''
+const owedClients = computed(() => Object.keys(owed.value).length)
+const owedTotal = computed(() => Object.values(owed.value).reduce((n, v) => n + v, 0))
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase()
-  return q ? clients.value.filter((c) => `${c.full_name ?? ''} ${c.email ?? ''}`.toLowerCase().includes(q)) : clients.value
+  const base = onlyUnpaid.value ? clients.value.filter((c) => owed.value[c.id]) : clients.value
+  return q ? base.filter((c) => `${c.full_name ?? ''} ${c.email ?? ''}`.toLowerCase().includes(q)) : base
 })
+
+async function loadOwed() {
+  const r = await supabase.from('client_credits').select('client_id, amount_cents').eq('payment_status', 'unpaid').eq('is_active', true)
+  if (r.error) { error.value = r.error.message; return }
+  const m: Record<string, number> = {}
+  for (const x of r.data ?? []) m[x.client_id] = (m[x.client_id] ?? 0) + (x.amount_cents ?? 0)
+  owed.value = m
+}
+
+async function markPaid(c: any, method: 'cash' | 'zelle' | 'other') {
+  error.value = ''; payingId.value = c.id
+  const { error: err } = await supabase.rpc('owner_mark_credit_paid', { p_credit: c.id, p_method: method })
+  payingId.value = ''
+  if (err) { error.value = err.message; return }
+  notice.value = `Marked paid (${methodLabel(method)}).`
+  await Promise.all([select(selected.value), loadOwed()])
+}
+
+async function markUnpaid(c: any) {
+  error.value = ''; payingId.value = c.id
+  const { error: err } = await supabase.rpc('owner_mark_credit_unpaid', { p_credit: c.id })
+  payingId.value = ''
+  if (err) { error.value = err.message; return }
+  notice.value = 'Moved back to not paid.'
+  await Promise.all([select(selected.value), loadOwed()])
+}
 
 async function select(c: any) {
   selected.value = c; error.value = ''; notice.value = ''
@@ -187,16 +259,31 @@ async function select(c: any) {
 
 async function grant() {
   if (!selected.value) return
-  const n = Math.round(grantCount.value)
-  if (!(n >= 1 && n <= 50)) { error.value = 'Enter between 1 and 50 lessons.'; return }
-  error.value = ''; granting.value = true
-  const { error: err } = await supabase.from('client_credits').insert({
-    client_id: selected.value.id, package_id: grantPkg.value, total_lessons: n, remaining_lessons: n,
-    is_active: true, metadata: { granted_by_owner: true },
-  })
+  error.value = ''; notice.value = ''
+  let row: any
+  if (addMode.value === 'package') {
+    const pkg = allPackages.value.find((p) => p.id === grantPkg.value)
+    if (!pkg) { error.value = 'Choose a package.'; return }
+    const paid = grantPay.value !== 'unpaid'
+    row = {
+      client_id: selected.value.id, package_id: pkg.id, total_lessons: pkg.lesson_count, remaining_lessons: pkg.lesson_count, is_active: true,
+      payment_status: paid ? 'paid' : 'unpaid', payment_method: paid ? grantPay.value : null, paid_at: paid ? new Date().toISOString() : null,
+      amount_cents: pkg.price_cents, metadata: { added_by_owner: true },
+    }
+  } else {
+    const n = Math.round(grantCount.value)
+    if (!(n >= 1 && n <= 50)) { error.value = 'Enter between 1 and 50 lessons.'; return }
+    row = {
+      client_id: selected.value.id, package_id: 'gift_lessons', total_lessons: n, remaining_lessons: n, is_active: true,
+      payment_status: 'free', payment_method: 'gift', amount_cents: 0, metadata: { granted_by_owner: true },
+    }
+  }
+  granting.value = true
+  const { error: err } = await supabase.from('client_credits').insert(row)
   granting.value = false
   if (err) { error.value = err.message; return }
-  await select(selected.value)
+  notice.value = addMode.value === 'package' ? 'Package added.' : 'Free lessons added.'
+  await Promise.all([select(selected.value), loadOwed()])
 }
 
 async function loadClients(keepId?: string) {
@@ -271,14 +358,15 @@ async function addAddress() {
 onMounted(async () => {
   const [c, p, z] = await Promise.all([
     supabase.from('profiles').select('id, full_name, email, phone, created_at').eq('role', 'client').order('created_at', { ascending: false }),
-    supabase.from('packages').select('id, name').order('display_order'),
+    supabase.from('packages').select('id, name, lesson_count, price_cents, is_active').order('display_order'),
     supabase.from('zones').select('id, display_name, zip_codes, is_active').order('display_name'),
   ])
   zones.value = (z.data ?? []) as any
   if (c.error) error.value = c.error.message
   clients.value = c.data ?? []
-  packages.value = p.data ?? []
-  grantPkg.value = packages.value[0]?.id ?? ''
+  allPackages.value = p.data ?? []
+  grantPkg.value = sellable.value[0]?.id ?? ''
+  await loadOwed()
   loading.value = false
 })
 </script>

@@ -53,7 +53,7 @@
           </tbody>
         </table>
       </div>
-      <p class="text-xs text-gray-500 mt-3">Revenue per lesson is the package price divided by the number of lessons in it. Card fees are Stripe’s 2.9% + 30¢ on each package paid online, spread across its lessons; credits you add by hand carry no fee. Net margin = revenue − card fees − instructor pay − mileage.</p>
+      <p class="text-xs text-gray-500 mt-3">Revenue per lesson is the package price divided by the number of lessons in it. Card fees are Stripe’s 2.9% + 30¢ on each package paid online, spread across its lessons; packages you add by hand carry no card fee. Free lessons count as $0 revenue but still cost instructor pay. A package marked not paid still counts as revenue, because the lesson was delivered and you are owed the money. Net margin = revenue − card fees − instructor pay − mileage.</p>
     </template>
   </div>
 </template>
