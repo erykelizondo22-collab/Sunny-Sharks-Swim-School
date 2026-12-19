@@ -43,6 +43,11 @@
           </div>
           <p class="text-sm mt-2"><strong>{{ Math.max(0, c.remaining_lessons - (held[c.id] ?? 0)) }}</strong> of {{ c.total_lessons }} lessons left to book<span v-if="held[c.id]" class="text-gray-500"> · {{ held[c.id] }} booked</span></p>
           <div v-if="c.payment_status === 'unpaid' && !isExpired(c) && c.remaining_lessons > 0" class="mt-3">
+            <label class="block text-sm font-medium mb-1" :for="'pkg-' + c.id">Package</label>
+            <select :id="'pkg-' + c.id" class="input max-w-xs mb-3" :value="c.package_id" :disabled="payingId === c.id || switchingId === c.id" @change="switchPackage(c, ($event.target as HTMLSelectElement).value)">
+              <option v-for="o in switchOptions(c)" :key="o.id" :value="o.id">{{ o.lesson_count }} {{ o.lesson_count === 1 ? 'lesson' : 'lessons' }} · {{ money(o.price_cents) }}</option>
+            </select>
+            <p class="text-xs text-gray-500 -mt-2 mb-3">Want more lessons? Pick a bigger package here before you pay.</p>
             <button type="button" class="btn-primary" :disabled="payingId === c.id" @click="payNow(c)">{{ payingId === c.id ? 'Opening secure checkout…' : 'Pay now by card' + (c.amount_cents ? ' · ' + money(c.amount_cents) : '') }}</button>
             <p class="text-xs text-gray-500 mt-1">Secure card payment through Stripe. Your lessons unlock as soon as it goes through.</p>
           </div>
@@ -64,6 +69,24 @@ const names = ref<Record<string, string>>({})
 const loading = ref(true)
 const error = ref('')
 const payingId = ref('')
+const switchingId = ref('')
+const pkgList = ref<any[]>([])
+// packages a family can switch an unpaid package to: normal paid packages with at least as many lessons as are already booked
+function switchOptions(c: any) {
+  const floor = c.total_lessons - c.remaining_lessons + (held.value[c.id] ?? 0)
+  const list = pkgList.value.filter((p) => p.is_active && p.lesson_count > 0 && p.price_cents > 0 && !['group_8', 'gift_lessons', 'referral_1'].includes(p.id) && p.lesson_count >= floor)
+  if (!list.some((p) => p.id === c.package_id)) list.push({ id: c.package_id, lesson_count: c.total_lessons, price_cents: c.amount_cents ?? 0 })
+  return list.sort((a, b) => a.lesson_count - b.lesson_count)
+}
+async function switchPackage(c: any, id: string) {
+  if (id === c.package_id) return
+  error.value = ''
+  switchingId.value = c.id
+  const { error: e } = await supabase.rpc('client_switch_unpaid_package', { p_credit: c.id, p_package: id })
+  if (e) error.value = e.message
+  await load()
+  switchingId.value = ''
+}
 const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`
 
 async function payNow(c: any) {
@@ -90,18 +113,21 @@ const pendingTotal = computed(() => Object.values(held.value).reduce((n, x) => n
 const totalRemaining = computed(() => credits.value.filter((c) => !isExpired(c)).reduce((n, c) => n + c.remaining_lessons, 0))
 const leftToBook = computed(() => credits.value.filter((c) => !isExpired(c) && !waiting(c)).reduce((n, c) => n + Math.max(0, c.remaining_lessons - (held.value[c.id] ?? 0)), 0))
 
-onMounted(async () => {
+async function load() {
+  held.value = {}
   const hu = await supabase.rpc('credit_needs_payment', { p_credit_status: 'unpaid' })
   holdUnpaid.value = hu.data !== false
   const [c, p, hb] = await Promise.all([
     supabase.from('client_credits').select('*').order('purchased_at', { ascending: false }),
-    supabase.from('packages').select('id, name'),
+    supabase.from('packages').select('id, name, lesson_count, price_cents, is_active'),
     supabase.from('bookings').select('credit_id').in('status', ['pending', 'confirmed']).gte('scheduled_end', new Date().toISOString()),
   ])
   for (const b of hb.data ?? []) held.value[(b as any).credit_id] = (held.value[(b as any).credit_id] ?? 0) + 1
   if (c.error) error.value = c.error.message
   credits.value = c.data ?? []
   names.value = Object.fromEntries((p.data ?? []).map((x: any) => [x.id, x.name]))
+  pkgList.value = p.data ?? []
   loading.value = false
-})
+}
+onMounted(load)
 </script>
