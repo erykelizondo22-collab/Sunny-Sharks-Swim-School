@@ -44,7 +44,7 @@
             <td><button type="button" class="text-primary hover:underline" @click="open = open === r.id ? '' : r.id">{{ open === r.id ? 'Hide' : 'View' }}</button></td>
           </tr>
           <tr v-for="r in rows.filter((x) => x.id === open)" :key="r.id + 'd'"><td colspan="7" class="bg-gray-50 p-4">
-            <p class="font-semibold">Health: good health {{ r.health.good_health }}; learning disability {{ r.health.learning_disability }}</p>
+            <p class="font-semibold">Health: good health {{ r.health.good_health || 'not answered' }}; learning disability {{ r.health.learning_disability || 'not answered' }}</p>
             <p v-if="r.health.sensitive">Sensitivities: {{ r.health.sensitive }}</p><p v-if="r.health.trauma">Water experiences: {{ r.health.trauma }}</p><p v-if="r.health.other">Other: {{ r.health.other }}</p>
             <p class="mt-2 text-xs text-gray-600">Born {{ r.swimmer_dob }} · texting {{ r.text_ok ? 'okay' : 'not okay' }} · {{ r.email }} · fingerprint {{ r.document_hash }}</p>
             <details class="mt-2"><summary class="cursor-pointer">Signed text</summary>

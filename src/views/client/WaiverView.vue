@@ -51,24 +51,24 @@
           </div>
         </div>
         <div class="grid sm:grid-cols-2 gap-4">
-          <div><label class="label" for="w-ph">Best phone number</label><input id="w-ph" v-model="f.phone" type="tel" class="input" required maxlength="30" /></div>
-          <div><label class="label" for="w-e">Email</label><input id="w-e" v-model="f.email" type="email" class="input" required maxlength="120" /></div>
+          <div><label class="label" for="w-ph">Best phone number <span class="text-gray-500 font-normal">(optional)</span></label><input id="w-ph" v-model="f.phone" type="tel" class="input" maxlength="30" /></div>
+          <div><label class="label" for="w-e">Email <span class="text-gray-500 font-normal">(optional)</span></label><input id="w-e" v-model="f.email" type="email" class="input" maxlength="120" /></div>
         </div>
         <fieldset>
           <legend class="label">Is texting that number okay?</legend>
           <label class="mr-4"><input v-model="f.text_ok" type="radio" :value="true" /> Yes</label>
           <label><input v-model="f.text_ok" type="radio" :value="false" /> No</label>
         </fieldset>
-        <div><label class="label" for="w-ec">Emergency contact (name and phone, if other than above)</label><input id="w-ec" v-model="f.emergency" class="input" required maxlength="160" /></div>
+        <div><label class="label" for="w-ec">Emergency contact, name and phone <span class="text-gray-500 font-normal">(optional)</span></label><input id="w-ec" v-model="f.emergency" class="input" maxlength="160" /></div>
       </div>
 
       <div class="card p-6 space-y-4">
-        <h2 class="font-semibold text-lg">Health information</h2>
-        <p class="text-sm text-gray-600">For your instructor only, so lessons can be adjusted to fit your swimmer. Please answer truthfully.</p>
+        <h2 class="font-semibold text-lg">Health information <span class="text-gray-500 font-normal text-base">(optional)</span></h2>
+        <p class="text-sm text-gray-600">For your instructor only, so lessons can be adjusted to fit your swimmer. You can skip this section. If you answer, please answer truthfully.</p>
         <fieldset><legend class="label">Is the swimmer in good health?</legend>
-          <label class="mr-4"><input v-model="f.good_health" type="radio" value="yes" required /> Yes</label><label><input v-model="f.good_health" type="radio" value="no" /> No</label></fieldset>
+          <label class="mr-4"><input v-model="f.good_health" type="radio" value="yes" /> Yes</label><label><input v-model="f.good_health" type="radio" value="no" /> No</label></fieldset>
         <fieldset><legend class="label">Any existing learning disability, including ADD / ADHD / autism / Down syndrome / Asperger’s, etc.?</legend>
-          <label class="mr-4"><input v-model="f.learning" type="radio" value="yes" required /> Yes</label><label><input v-model="f.learning" type="radio" value="no" /> No</label></fieldset>
+          <label class="mr-4"><input v-model="f.learning" type="radio" value="yes" /> Yes</label><label><input v-model="f.learning" type="radio" value="no" /> No</label></fieldset>
         <div><label class="label" for="w-s">If yes, is the swimmer sensitive to touch, words, sound or bright lights?</label><textarea id="w-s" v-model="f.sensitive" class="input" rows="2" maxlength="500" /></div>
         <div><label class="label" for="w-t">Any frightening or traumatic experience with water (bath, pool, lake, ocean, etc.)? If yes, please explain.</label><textarea id="w-t" v-model="f.trauma" class="input" rows="2" maxlength="500" /></div>
         <div><label class="label" for="w-o">Anything else we should know (medical conditions, allergies, medications)?</label><textarea id="w-o" v-model="f.other" class="input" rows="2" maxlength="500" /></div>
@@ -85,10 +85,7 @@
         </div>
         <p class="text-sm leading-relaxed">{{ fill(doc.intro) }}</p>
         <p v-if="age === null" class="text-sm text-gray-600">Enter the swimmer’s date of birth above to see the agreement that applies.</p>
-        <div v-for="c in visibleClauses" :key="c.id" class="flex gap-3 items-start text-sm leading-relaxed">
-          <input :id="'c-' + c.id" v-model="agreed[c.id]" type="checkbox" class="mt-1" />
-          <label :for="'c-' + c.id">{{ fill(c.text) }}</label>
-        </div>
+        <ul v-if="age !== null" class="list-disc pl-5 space-y-2 text-sm leading-relaxed"><li v-for="c in visibleClauses" :key="c.id">{{ fill(c.text) }}</li></ul>
         <template v-if="age !== null">
         <p class="text-sm leading-relaxed">{{ isMinor ? fill(doc.minor_text) : fill(doc.adult_text) }}</p>
         <div class="flex gap-3 items-start text-sm font-semibold leading-relaxed">
@@ -157,7 +154,6 @@ onMounted(async () => {
   f.phone = (auth.user as any)?.phone ?? ''
   f.email = (auth.user as any)?.email ?? ''
   f.signer = ''
-  for (const c of cur.data?.clauses ?? []) agreed[c.id] = false
   agreed.final = false
   loading.value = false
 })
@@ -165,16 +161,16 @@ onMounted(async () => {
 async function submit() {
   error.value = ''
   if (!doc.value) return
-  const missing = !visibleClauses.value.length || visibleClauses.value.some((c: any) => !agreed[c.id]) || !agreed.final
-  if (missing) { error.value = 'Please check every box to accept the agreement.'; return }
+  if (age.value === null) { error.value = 'Please enter the swimmer’s date of birth so the right agreement shows.'; return }
+  if (!agreed.final) { error.value = 'Please check the box at the bottom to accept the agreement.'; return }
   if (f.signer.trim().toLowerCase() !== (isMinor.value ? (f.parent_name || '') : f.swimmer_name).trim().toLowerCase()
       && !window.confirm('The name you typed is different from the parent/guardian (or adult swimmer) name above. Sign anyway?')) return
   saving.value = true
   const { error: err } = await supabase.rpc('sign_waiver', {
     p_swimmer: swimmer.value.id, p_swimmer_name: f.swimmer_name, p_dob: f.dob, p_relationship: f.relationship, p_signer_name: f.signer,
     p_parent_name: isMinor.value ? f.parent_name : null, p_phone: f.phone, p_text_ok: f.text_ok, p_emergency: f.emergency, p_email: f.email,
-    p_health: { good_health: f.good_health, learning_disability: f.learning, sensitive: f.sensitive, trauma: f.trauma, other: f.other },
-    p_agreed: { ...agreed }, p_user_agent: navigator.userAgent,
+    p_health: { good_health: f.good_health || null, learning_disability: f.learning || null, sensitive: f.sensitive, trauma: f.trauma, other: f.other },
+    p_agreed: { final: agreed.final }, p_user_agent: navigator.userAgent,
   })
   saving.value = false
   if (err) { error.value = err.message; return }
