@@ -38,7 +38,7 @@
     <!-- New seat -->
     <form v-if="showNew" class="card p-6 space-y-4 mb-8 border-primary/30" @submit.prevent="create">
       <h2 class="font-semibold text-lg">New seat</h2>
-      <SeatFields :draft="draft" :instructors="instructors" :zones="zones" :wk="WEEKDAYS" />
+      <SeatFields :draft="draft" :instructors="instructors" :zones="zones" :wk="WEEKDAYS" :all="seats" />
       <div class="flex items-center gap-3">
         <button class="btn-primary px-5 py-2" :disabled="busy === 'new'">{{ busy === 'new' ? 'Adding…' : 'Add seat' }}</button>
         <button type="button" class="btn-ghost px-4 py-2" @click="showNew = false">Cancel</button>
@@ -56,7 +56,7 @@
           </div>
           <label class="flex items-center gap-2 text-sm"><input v-model="s.is_active" type="checkbox" class="w-4 h-4" /> Active</label>
         </div>
-        <SeatFields :draft="s" :instructors="instructors" :zones="zones" :wk="WEEKDAYS" />
+        <SeatFields :draft="s" :instructors="instructors" :zones="zones" :wk="WEEKDAYS" :all="seats" />
         <div class="flex flex-wrap items-center gap-3">
           <button class="btn-primary px-5 py-2" :disabled="busy === s.id">{{ busy === s.id ? 'Saving…' : 'Save seat' }}</button>
           <template v-if="confirmDelete !== s.id">
@@ -85,13 +85,32 @@ const emptyHours = (): Hours => Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d)
 
 /** The editable fields of one seat, shared by the "new" form and each saved seat */
 const SeatFields = defineComponent({
-  props: { draft: { type: Object as PropType<any>, required: true }, instructors: { type: Array as PropType<any[]>, required: true }, zones: { type: Array as PropType<any[]>, required: true }, wk: { type: Array as PropType<any[]>, required: true } },
+  props: { draft: { type: Object as PropType<any>, required: true }, instructors: { type: Array as PropType<any[]>, required: true }, zones: { type: Array as PropType<any[]>, required: true }, wk: { type: Array as PropType<any[]>, required: true }, all: { type: Array as PropType<any[]>, default: () => [] } },
   setup(p) {
     const uid = Math.random().toString(36).slice(2, 8)
     return () => {
       const d = p.draft
       const field = (label: string, id: string, child: any) => h('div', [h('label', { class: 'label', for: id }, label), child])
       const hasInstr = !!d.instructor_id
+      const weekHours = (hrs: any) => [0, 1, 2, 3, 4, 5, 6].reduce((t, x) => {
+        const r = hrs?.[x]
+        if (!r?.on || !r.start || !r.end || r.end <= r.start) return t
+        const m = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5))
+        return t + (m(r.end) - m(r.start)) / 60
+      }, 0)
+      const fmtH = (n: number) => `${Math.round(n * 10) / 10} hours`
+      const own = d.hours_source === 'instructor' && hasInstr ? 0 : weekHours(d.hours)
+      // Same person on other seats counts toward the same 40
+      const others = hasInstr ? p.all.filter((o: any) => o.id !== d.id && o.instructor_id === d.instructor_id && o.hours_source === 'seat').reduce((t: number, o: any) => t + weekHours(o.hours), 0) : 0
+      const total = own + others
+      const tone = total > 40 ? 'bg-red-50 border-red-300 text-red-800' : total >= 35 ? 'bg-yellow-50 border-yellow-300 text-yellow-900' : 'bg-green-50 border-green-300 text-green-800'
+      const hoursBox = d.hours_source === 'instructor' && hasInstr
+        ? null
+        : h('div', { class: `rounded-lg border px-4 py-3 text-sm ${tone}`, role: 'status' }, [
+            h('p', { class: 'font-semibold' }, `${fmtH(own)} per week on this seat`),
+            others > 0 ? h('p', null, `This instructor has ${fmtH(others)} on other seats, so ${fmtH(total)} in all.`) : null,
+            h('p', null, total > 40 ? `That is ${fmtH(total - 40)} over 40, which is overtime pay. Shorten a day to stay at 40.` : total >= 35 ? `Close to 40. ${fmtH(40 - total)} left before overtime.` : `${fmtH(40 - total)} left before overtime at 40.`),
+          ])
       return h('div', { class: 'space-y-4' }, [
         h('div', { class: 'grid sm:grid-cols-2 gap-4' }, [
           field('Seat name', `${uid}-n`, h('input', { id: `${uid}-n`, class: 'input', value: d.name, required: true, placeholder: 'e.g. Broward seat 1', onInput: (e: any) => { d.name = e.target.value } })),
@@ -127,6 +146,7 @@ const SeatFields = defineComponent({
                   h('input', { type: 'time', class: 'input max-w-[9rem]', value: r.end, disabled: !r.on, 'aria-label': `${w.t} end`, onInput: (e: any) => { r.end = e.target.value } }),
                 ])
               })),
+              hoursBox ? h('div', { class: 'mt-3' }, [hoursBox]) : null,
             ]),
       ])
     }
