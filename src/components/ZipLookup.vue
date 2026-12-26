@@ -13,12 +13,15 @@
 
       <div v-else-if="state === 'served'" class="rounded-2xl border border-green-200 bg-green-50 p-4 text-left">
         <p class="font-semibold text-green-900">{{ servedMessage }}</p>
-        <router-link to="/packages" class="inline-block mt-2 text-primary font-medium hover:underline">See lesson packages</router-link>
+        <div class="mt-2 flex flex-wrap gap-x-5 gap-y-1">
+          <router-link :to="{ path: '/save-my-spot', query: { zip } }" class="text-primary font-medium hover:underline">Save my spot, no payment</router-link>
+          <router-link to="/packages" class="text-primary font-medium hover:underline">See lesson packages</router-link>
+        </div>
       </div>
 
       <div v-else-if="state === 'not_served'" class="rounded-2xl border border-yellow-200 bg-yellow-50 p-4 text-left">
         <p class="text-yellow-900">{{ content.home.zip_not_served }}</p>
-        <router-link to="/contact" class="inline-block mt-2 text-primary font-medium hover:underline">Contact us</router-link>
+        <router-link :to="{ path: '/save-my-spot', query: { zip } }" class="inline-block mt-2 text-primary font-medium hover:underline">Ask us to let you know</router-link>
       </div>
     </div>
   </div>

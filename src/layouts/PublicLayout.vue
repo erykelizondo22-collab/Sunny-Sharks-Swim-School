@@ -16,6 +16,7 @@
           </div>
 
           <div class="flex items-center gap-4">
+            <a v-if="branding?.contact_phone" :href="`tel:${branding.contact_phone}`" class="hidden lg:inline font-semibold text-primary-700 hover:text-primary-900">{{ branding.contact_phone }}</a>
             <router-link v-if="content.nav.login_text" to="/login" class="hidden sm:inline text-text/80 hover:text-primary-700 font-medium">{{ content.nav.login_text }}</router-link>
             <router-link v-if="content.nav.cta_text" to="/packages" class="btn-accent btn-pill hidden sm:inline-flex !px-5 !py-2.5">{{ content.nav.cta_text }}</router-link>
             <button @click="mobileMenuOpen = !mobileMenuOpen" class="md:hidden p-2 rounded-lg hover:bg-gray-100" aria-label="Toggle menu" :aria-expanded="mobileMenuOpen">
@@ -35,7 +36,14 @@
       </div>
     </header>
 
-    <main class="flex-1"><router-view /></main>
+    <main class="flex-1" :class="{ 'pb-20 md:pb-0': branding?.contact_phone }"><router-view /></main>
+
+    <!-- Phones: one tap to call, text or save a spot -->
+    <div v-if="branding?.contact_phone" class="md:hidden fixed inset-x-0 bottom-0 z-40 bg-surface/95 backdrop-blur-md border-t border-primary-100 px-3 py-2.5 grid grid-cols-3 gap-2" style="padding-bottom: max(0.625rem, env(safe-area-inset-bottom))">
+      <a :href="`tel:${branding.contact_phone}`" class="btn-pill py-2.5 text-center font-semibold border-2 border-primary-600 text-primary-700">Call</a>
+      <a :href="`sms:${branding.contact_phone}`" class="btn-pill py-2.5 text-center font-semibold border-2 border-primary-600 text-primary-700">Text</a>
+      <router-link to="/save-my-spot" class="btn-accent btn-pill py-2.5 text-center !px-2">Save spot</router-link>
+    </div>
 
     <footer class="bg-primary-950 text-primary-100">
       <div class="container-app py-14">

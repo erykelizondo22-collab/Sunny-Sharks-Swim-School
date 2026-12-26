@@ -85,6 +85,7 @@ const routes = [
       { path: 'about', component: About, name: 'about' },
       { path: 'instructors', redirect: '/about' },
       { path: 'contact', component: Contact, name: 'contact' },
+      { path: 'save-my-spot', component: () => import('@/views/public/SaveSpotView.vue'), name: 'save-my-spot' },
       { path: 'privacy', component: Legal, name: 'privacy' },
       { path: 'terms', component: Legal, name: 'terms' },
       { path: 'swim-lessons/:zone', component: () => import('@/views/public/ZoneView.vue'), name: 'zone' },

@@ -4,6 +4,11 @@
       <div class="container-app text-center">
         <h1 class="font-heading text-4xl md:text-5xl font-bold text-text mb-4">{{ content.packages_page.heading }}</h1>
         <p class="text-lg text-gray-600 max-w-2xl mx-auto">{{ content.packages_page.subheading }}</p>
+        <p class="mt-6 inline-block rounded-2xl bg-white border border-primary-100 px-5 py-3 text-text/80">
+          Not ready to pay yet?
+          <router-link to="/save-my-spot" class="text-primary font-semibold hover:underline">Save my spot</router-link>
+          with no account, and we'll call or text you to pick a time.
+        </p>
       </div>
     </section>
 

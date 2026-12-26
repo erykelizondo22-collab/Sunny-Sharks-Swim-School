@@ -32,6 +32,7 @@
 
               <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
                 <router-link to="/packages" class="btn-accent btn-pill px-7 py-3.5 text-base">{{ c.home.cta_primary_text }}</router-link>
+                <router-link to="/save-my-spot" class="btn-pill px-7 py-3.5 text-base font-semibold border-2 border-primary-600 text-primary-700 hover:bg-primary-50 transition-colors">Save my spot, no payment</router-link>
                 <router-link to="/contact" class="font-medium text-text underline decoration-primary-300 decoration-2 underline-offset-4 hover:decoration-primary-600">{{ c.home.cta_secondary_text }}</router-link>
               </div>
 
@@ -145,6 +146,10 @@
             <p class="text-lg text-text/70 mt-3">{{ c.home.instructors_subtext }}</p>
           </div>
           <InstructorGrid :instructors="instructors" />
+          <p class="mt-10 max-w-2xl text-lg text-text/80">
+            Booking in Broward? We match you with a CPR and first-aid certified instructor near your pool before your first lesson.
+            <router-link to="/save-my-spot" class="text-primary font-medium hover:underline whitespace-nowrap">Save my spot</router-link>
+          </p>
         </div>
       </section>
 

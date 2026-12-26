@@ -71,7 +71,7 @@ export const DEFAULT_CONTENT: ContentConfig = {
     testimonials_heading: 'What Parents Say',
     faq_heading: 'Frequently Asked Questions',
     cta_heading: 'Ready to Make a Splash?',
-    cta_body: 'Join hundreds of families who trust us for safe, convenient, and effective swim instruction.',
+    cta_body: 'Book a lesson at your own pool and see the difference one-on-one teaching makes.',
     cta_button_text: 'Get Started Today',
   },
   packages_page: {
@@ -91,10 +91,7 @@ export const DEFAULT_CONTENT: ContentConfig = {
     cta_heading: 'Ready to get started?',
   },
   promos: [],
-  testimonials: [
-    { id: 't1', quote: 'Having lessons in our own pool was a game-changer. No more chaotic public pool sessions. Our instructor was professional, punctual, and amazing with both my kids.', name: 'David R.', detail: 'Miramar • James (6) & Lily (8)' },
-    { id: 't2', quote: "The progress tracking in the parent portal is fantastic. I love seeing exactly what skills were covered and what's next. Worth every penny.", name: 'Maria L.', detail: 'Pompano Beach • Carlos, age 10' },
-  ],
+  testimonials: [],
   faq: [
     { id: 'f1', question: 'Do I need to own a pool?', answer: 'No. We can teach at any residential or community pool you have access to, as long as the owner or HOA allows it.' },
     { id: 'f2', question: 'What happens if it rains?', answer: 'Lessons are paused for lightning or heavy rain and are credited back or rescheduled at no charge.' },
